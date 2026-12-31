@@ -1,0 +1,20 @@
+{
+  "desktop": {
+    "x": 0,
+    "y": 0,
+    "width": 1265,
+    "parentWidth": 1265,
+    "bodyMargin": "0px"
+  },
+  "mobile": {
+    "width": 375,
+    "height": 211,
+    "menuFits": true,
+    "tooltips": 0
+  },
+  "autoplay": {
+    "on": true,
+    "off": true,
+    "inert": true
+  }
+}

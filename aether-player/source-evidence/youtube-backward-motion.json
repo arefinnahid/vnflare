@@ -1,0 +1,319 @@
+[
+  {
+    "target": "<path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 18 16 L 18 28\")",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 6 16 L 18 28\")",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 333,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-animation ytp-seek-overlay-animation-back\"><div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-persistent\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div><div class=\"ytp-seek-overlay-duration\">− 10</div><div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-additional\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div></div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "1",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "0",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 200,
+      "easing": "cubic-bezier(0.2, 0, 0.6, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<path d=\"M 4 4 L 16 16 L 4 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 4 4 L 4 16 L 4 28\")",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 4 4 L 16 16 L 4 28\")",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 333,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-animation ytp-seek-overlay-animation-forward\"><div class=\"ytp-seek-overlay-duration\">+ 10</div><div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-persistent\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 4 4 L 16 16 L 4 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div></div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "1",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "0",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 200,
+      "easing": "cubic-bezier(0.2, 0, 0.6, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-animation ytp-seek-overlay-animation-back\"><div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-persistent\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div><div class=\"ytp-seek-overlay-duration\">− 10</div><div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-additional\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div></div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "cubic-bezier(0.2, 0, 0.6, 1)",
+        "composite": "auto",
+        "opacity": "0",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "1",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 200,
+      "easing": "linear",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-persistent\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "transform": "translateX(20px)",
+        "opacity": "1",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "transform": "translateX(0px)",
+        "opacity": "1",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 400,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "auto",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 18 16 L 18 28\")",
+        "computedOffset": 0
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 6 16 L 18 28\")",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 333,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-duration\">− 10</div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "cubic-bezier(0.2, 0, 0.6, 1)",
+        "composite": "auto",
+        "transform": "scale(1)",
+        "computedOffset": 0
+      },
+      {
+        "offset": 0.64,
+        "easing": "cubic-bezier(0.2, 0, 0.6, 1)",
+        "composite": "auto",
+        "transform": "scale(0.9)",
+        "computedOffset": 0.64
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "transform": "scale(1)",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 184,
+      "easing": "linear",
+      "endDelay": 0,
+      "fill": "auto",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<div class=\"ytp-seek-overlay-arrow ytp-seek-overlay-arrow-additional\"><svg viewBox=\"0 0 22 32\" width=\"22\" height=\"24\"><path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path></svg></div>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "transform": "translateX(20px)",
+        "opacity": "0",
+        "computedOffset": 0
+      },
+      {
+        "offset": 0.5,
+        "easing": "linear",
+        "composite": "auto",
+        "opacity": "1",
+        "computedOffset": 0.5
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "transform": "translateX(0px)",
+        "opacity": "1",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 400,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "auto",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  },
+  {
+    "target": "<path d=\"M 18 4 L 6 16 L 18 28\" stroke=\"white\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"></path>",
+    "keyframes": [
+      {
+        "offset": 0,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 18 16 L 18 28\")",
+        "filter": "drop-shadow(rgba(0, 0, 0, 0.8) 0px 0px 0.5px)",
+        "computedOffset": 0
+      },
+      {
+        "offset": 0.8,
+        "easing": "linear",
+        "composite": "auto",
+        "filter": "drop-shadow(rgba(0, 0, 0, 0.8) 0px 0px 0.5px)",
+        "computedOffset": 0.8
+      },
+      {
+        "offset": 1,
+        "easing": "linear",
+        "composite": "auto",
+        "d": "path(\"M 18 4 L 6 16 L 18 28\")",
+        "filter": "drop-shadow(rgba(0, 0, 0, 0) 0px 0px 0.5px)",
+        "computedOffset": 1
+      }
+    ],
+    "timing": {
+      "delay": 0,
+      "direction": "normal",
+      "duration": 333,
+      "easing": "cubic-bezier(0.05, 0, 0, 1)",
+      "endDelay": 0,
+      "fill": "forwards",
+      "iterationStart": 0,
+      "iterations": 1
+    }
+  }
+]
