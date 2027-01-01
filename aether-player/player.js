@@ -312,19 +312,8 @@
 
   async function safePlay() {
     if (video.ended) video.currentTime = bounds().start;
-    const isLiveStream = Boolean(config.isLive || (state.ready && state.player?.isLive()));
-    if (!isLiveStream && !config.isPreview) {
-      const remainingDuration = Number.isFinite(video.duration) && video.duration > 0
-        ? Math.max(0, video.duration - video.currentTime)
-        : 4;
-      const needed = Math.min(4, remainingDuration);
-      if (needed > 0.8 && getForwardBuffer() < Math.min(3.2, needed)) {
-        loadingFeedback.beginLoad();
-        status('Buffering…');
-        await waitForBufferedData(needed, 45000);
-        loadingFeedback.endLoad();
-        status(state.currentTitle || config.title || 'Video');
-      }
+    if (video.buffered && video.buffered.length > 0 && video.currentTime < video.buffered.start(0) && video.buffered.start(0) <= 1.5) {
+      try { video.currentTime = video.buffered.start(0); } catch (e) {}
     }
     return video.play();
   }
@@ -652,21 +641,6 @@
     if (end > start) {
       const targetTime = clamp(time, start, end);
       video.currentTime = targetTime;
-      const isLiveStream = Boolean(config.isLive || (state.ready && state.player?.isLive()));
-      if (!video.paused && !isLiveStream && !config.isPreview) {
-        const rem = end - targetTime;
-        const needed = Math.min(4, rem);
-        if (needed > 0.8 && getForwardBuffer() < Math.min(3.2, needed)) {
-          video.pause();
-          loadingFeedback.beginLoad();
-          status('Buffering…');
-          waitForBufferedData(needed, 30000).then(() => {
-            loadingFeedback.endLoad();
-            status(state.currentTitle || config.title || 'Video');
-            video.play().catch(() => {});
-          });
-        }
-      }
     }
     updateTime();
   }
@@ -696,7 +670,7 @@
     if (nextBtn) {
       e.preventDefault();
       try {
-        window.parent.postMessage({ type: 'vixen-play-next' }, '*');
+        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, '*');
       } catch (err) {}
       return;
     }
@@ -775,7 +749,7 @@
     }
     if (e.shiftKey && key === 'n') {
       try {
-        window.parent.postMessage({ type: 'vixen-play-next' }, '*');
+        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, '*');
       } catch (err) {}
     }
     try {
@@ -813,7 +787,7 @@
     }
     try {
       window.parent.postMessage({
-        type: 'vixen-video-ended',
+        type: config.isVixenPlus ? 'vixen-video-ended' : 'player-video-ended',
         autoplay: Boolean(state.autoplay)
       }, '*');
     } catch (e) {}
@@ -924,7 +898,7 @@
     hasTriggeredEnded = false;
     state.ready = false; state.error = null; video.pause(); closeMenu(); status('Loading…'); loadingFeedback.beginLoad();
     state.captions = false; state.captionsAvailable = false; state.captionTracks = []; state.captionSelected = null; updateModeIcons();
-    if (options.poster || config.poster) video.poster = options.poster || config.poster;
+    if ('poster' in options || config.poster) video.poster = options.poster ?? config.poster ?? '';
     const direct = options.direct ?? /\.(mp4|webm|ogv|ogg)(?:$|[?#])/i.test(url.href);
     if (direct) {
       await state.player?.detach();
@@ -938,6 +912,7 @@
       });
       if (options.startTime != null) video.currentTime = options.startTime;
     } else {
+      if (!state.player && window.shaka) await initialized.catch(() => null);
       if (!state.player) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = url.href;
@@ -963,6 +938,9 @@
       }
     }
     if (generation !== state.generation) return;
+    if (options.startTime == null && !direct && video.buffered && video.buffered.length > 0 && video.currentTime < video.buffered.start(0) && video.buffered.start(0) <= 1.5) {
+      try { video.currentTime = video.buffered.start(0); } catch (e) {}
+    }
     state.ready = true;
     loadingFeedback.endLoad();
     // Start each source with captions off; availability follows real tracks.
@@ -993,13 +971,19 @@
       try {
         await safePlay();
       } catch (error) {
-        if (!video.muted && config.isPreview) {
+        if (!video.muted && (config.isPreview || config.muted)) {
           video.muted = true;
-          try { await safePlay(); } catch(e2) { status('Press Play'); }
+          try { await safePlay(); } catch(e2) {
+            loadingFeedback.endLoad();
+            status('Press Play');
+          }
         } else {
-          status('Press Play');
+          loadingFeedback.endLoad();
+          status(state.currentTitle || config.title || 'Press Play');
         }
       }
+    } else {
+      loadingFeedback.endLoad();
     }
   }
   const initialized = (async () => {
@@ -1022,15 +1006,14 @@
       },
       streaming: {
         lowLatencyMode: isLive,
-        bufferingGoal: isLive ? 10 : 60,
-        rebufferingGoal: isLive ? 2 : 4,
+        bufferingGoal: isLive ? 10 : 24,
+        rebufferingGoal: isLive ? 2 : 2,
         bufferBehind: isLive ? 10 : 30,
-        jumpLargeGaps: true,
         stallEnabled: true,
         stallThreshold: 1.0,
         stallSkip: 0.1,
         safeSeekOffset: 2,
-        segmentPrefetchLimit: isLive ? 1 : 1,
+        segmentPrefetchLimit: 2,
         retryParameters: { maxAttempts: 6, baseDelay: 800, backoffFactor: 1.5, timeout: 0 }
       },
       ...(config.shaka || {})

@@ -94,16 +94,15 @@
       },
       streaming: {
         lowLatencyMode: isLive,
-        bufferingGoal: isLive ? 10 : 60,
-        rebufferingGoal: isLive ? 2 : 4,
+        bufferingGoal: isLive ? 10 : 24,
+        rebufferingGoal: isLive ? 2 : 2,
         bufferBehind: isLive ? 10 : 30,
-        jumpLargeGaps: true,
         stallEnabled: true,
         stallThreshold: 1.0,
         stallSkip: 0.1,
         safeSeekOffset: 2,
-        segmentPrefetchLimit: isLive ? 1 : 1,
-        retryParameters: { maxAttempts: 6, baseDelay: 800, backoffFactor: 1.5, timeout: 0 }
+        segmentPrefetchLimit: 2,
+        retryParameters: { maxAttempts: 6, baseDelay: 800, backoffFactor: 1.5, timeout: 30000 }
       }
     }
   };
