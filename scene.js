@@ -1,4 +1,4 @@
-/* WebGL scenes — hero fly-through, 3D library shelf, trophy room.
+/* WebGL scenes — hero fly-through, trophy room.
    Each factory returns { dispose } and self-degrades if WebGL is unavailable. */
 (function () {
   const T = window.THREE;
@@ -151,7 +151,7 @@
         { x: 8, y: 2, z: -10, w: 60, h: 20, op: .07, speed: -.008, wrap: 30 },
         { x: -5, y: -.5, z: -25, w: 70, h: 24, op: .06, speed: .006, wrap: 28 }
       ],
-      dust: { count: isMobile ? 80 : 200, spanX: 40, spanY: 16, spanZ: 60, zBase: 6, size: .12, color: 0xbfc9ff, opacity: .22 }
+      dust: { count: isMobile ? 120 : 200, spanX: 40, spanY: 16, spanZ: 60, zBase: 6, size: .12, color: 0xbfc9ff, opacity: .24 }
     });
 
     function getAccent(game) {
@@ -288,7 +288,7 @@
     scene.add(rimLight);
 
     // --- Particle field ---
-    const N = isMobile ? 500 : 1500;
+    const N = isMobile ? 900 : 1500;
     const pPos = new Float32Array(N * 3), pCol = new Float32Array(N * 3);
     const pal = [[.49, .36, 1], [0, .9, .69], [1, .69, .13], [1, 1, 1]];
     for (let i = 0; i < N; i++) {
@@ -327,12 +327,12 @@
        Cards smoothly appear from behind (depth) as each stage activates.
        ========================================================== */
     const STAGE_CARDS = [
-      { stage: 0, gi: 0, x: 4.0, y: 0.1, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
-      { stage: 1, gi: 1, x: -4.0, y: 0.1, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 },
-      { stage: 2, gi: 8, x: 4.0, y: 0.1, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
-      { stage: 3, gi: 7, x: -4.0, y: 0.1, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 },
-      { stage: 4, gi: 6, x: 4.0, y: 0.1, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
-      { stage: 5, gi: 9, x: -4.0, y: 0.1, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 }
+      { stage: 0, gi: 0, side: 1, x: 4.8, y: 0, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
+      { stage: 1, gi: 1, side: -1, x: -4.8, y: 0, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 },
+      { stage: 2, gi: 8, side: 1, x: 4.8, y: 0, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
+      { stage: 3, gi: 7, side: -1, x: -4.8, y: 0, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 },
+      { stage: 4, gi: 6, side: 1, x: 4.8, y: 0, z: 0, ry: -0.22, rz: 0.02, w: 3.4, h: 4.6 },
+      { stage: 5, gi: 9, side: -1, x: -4.8, y: 0, z: 0, ry: 0.22, rz: -0.02, w: 3.4, h: 4.6 }
     ];
 
     const cards = [];
@@ -342,7 +342,7 @@
     STAGE_CARDS.forEach(cfg => {
       if (cfg.gi >= games.length) return;
       const g = games[cfg.gi];
-      const card = makeCard(g, cfg.w, cfg.h, isMobile ? 512 : 1024);
+      const card = makeCard(g, cfg.w, cfg.h, isMobile ? 768 : 1024);
 
       const isInitial = cfg.stage === 0;
       card.position.set(cfg.x, cfg.y, isInitial ? cfg.z : cfg.z - 14);
@@ -367,11 +367,13 @@
 
       card.userData = {
         stage: cfg.stage,
+        side: cfg.side,
         baseX: cfg.x,
         baseY: cfg.y,
         baseZ: cfg.z,
         baseRy: cfg.ry,
         baseRz: cfg.rz,
+        baseScale: 1,
         glowPlane: gs,
         glowLight: gl,
         phase: Math.random() * Math.PI * 2,
@@ -383,13 +385,79 @@
     });
 
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-    function onMove(e) { if (mobile()) return; mouse.tx = (e.clientX / innerWidth - .5) * 2; mouse.ty = (e.clientY / innerHeight - .5) * 2; }
+    function onMove(e) {
+      const clientX = e.clientX != null ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : null);
+      const clientY = e.clientY != null ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : null);
+      if (clientX === null || clientY === null) return;
+      mouse.tx = (clientX / innerWidth - .5) * 2;
+      mouse.ty = (clientY / innerHeight - .5) * 2;
+    }
+    function onTouchReset() {
+      mouse.tx = 0;
+      mouse.ty = 0;
+    }
     addEventListener('pointermove', onMove, { passive: true });
+    addEventListener('touchmove', onMove, { passive: true });
+    addEventListener('touchend', onTouchReset, { passive: true });
 
     let raf, t = 0, live = true;
+    const CAM_Z = 12.8;
+    let isNarrow = innerWidth < 1024;
+    let narrowLayouts = null;
+    function applyNarrowCardLayout(card, w, h) {
+      const aspect = w / Math.max(1, h);
+      const halfH = Math.tan((cam.fov * Math.PI) / 360) * CAM_Z;
+      const halfW = halfH * aspect;
+      const isPhone = w <= 760;
+      const isShort = h < 740;
+      const ud = card.userData;
+      const custom = narrowLayouts && narrowLayouts[ud.stage];
+      const centerFracY = custom ? custom.centerFracY : (isPhone ? (isShort ? 0.29 : 0.31) : 0.34);
+      const maxCardHFrac = custom ? custom.heightFrac : (isPhone ? (isShort ? 0.30 : 0.32) : 0.35);
+      const maxCardWFrac = isPhone ? 0.52 : 0.44;
+      const hCap = (maxCardHFrac * 2 * halfH) / 4.6;
+      const wCap = (maxCardWFrac * 2 * halfW) / 3.4;
+      const targetScale = Math.max(0.42, Math.min(0.88, hCap, wCap));
+      const targetY = (0.5 - centerFracY) * 2 * halfH;
+
+      ud.baseX = 0;
+      ud.baseY = targetY;
+      ud.baseScale = targetScale;
+      ud.baseRy = ud.side * -0.15;
+      ud.baseRz = ud.side * 0.015;
+      if (ud.glowLight) ud.glowLight.position.set(0, ud.baseY - 0.45, ud.baseZ - 0.6);
+    }
+    function updateCardAlignment(w, h) {
+      isNarrow = w < 1024;
+      const aspect = w / Math.max(1, h);
+      const halfH = Math.tan((cam.fov * Math.PI) / 360) * CAM_Z;
+      const halfW = halfH * aspect;
+
+      if (isNarrow) {
+        cards.forEach(card => applyNarrowCardLayout(card, w, h));
+      } else {
+        // Keep desktop cards symmetrically centered around ~28% / 72% horizontally while clearing stage dots & text column
+        const maxEdgeWorld = halfW * 0.84 - 1.75;
+        const targetWorldX = Math.max(2.6, Math.min(halfW * 0.44, maxEdgeWorld));
+        cards.forEach(card => {
+          const ud = card.userData;
+          ud.baseX = ud.side * targetWorldX;
+          ud.baseY = 0;
+          ud.baseScale = 1;
+          ud.baseRy = ud.side * -0.22;
+          ud.baseRz = ud.side * 0.02;
+          if (ud.glowLight) ud.glowLight.position.set(ud.baseX, ud.baseY - 0.5, ud.baseZ - 0.6);
+        });
+      }
+    }
     function resize() {
       const w = innerWidth, h = innerHeight;
-      r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+      r.setSize(w, h, false);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      cam.aspect = w / h;
+      cam.updateProjectionMatrix();
+      updateCardAlignment(w, h);
     }
     addEventListener('resize', resize); resize();
 
@@ -401,7 +469,9 @@
       mouse.x += (mouse.tx - mouse.x) * .06;
       mouse.y += (mouse.ty - mouse.y) * .06;
 
-      cam.position.set(mouse.x * 0.75, -mouse.y * 0.5, 12.8);
+      const parallaxAmpX = isNarrow ? 0.35 : 0.75;
+      const parallaxAmpY = isNarrow ? 0.25 : 0.5;
+      cam.position.set(mouse.x * parallaxAmpX, -mouse.y * parallaxAmpY, CAM_Z);
       cam.lookAt(0, 0, 0);
 
       // Smoothly interpolate weights for all stages
@@ -431,10 +501,12 @@
         card.position.y = ud.baseY + floatY;
         card.position.z = ud.baseZ + zOffset;
 
-        card.rotation.y = ud.baseRy + (mouse.x * 0.08);
+        // Subtle idle sway keeps mobile alive even without pointer hover
+        const idleRy = isNarrow ? Math.sin(t * 0.55 + ud.phase) * 0.045 : 0;
+        card.rotation.y = ud.baseRy + idleRy + (mouse.x * 0.08);
         card.rotation.z = ud.baseRz + (mouse.y * 0.03);
 
-        const scale = 0.82 + 0.18 * w;
+        const scale = ud.baseScale * (0.82 + 0.18 * w);
         card.scale.set(scale, scale, scale);
 
         const op = Math.max(0, Math.min(1, w));
@@ -460,476 +532,26 @@
           currentStage = idx;
         }
       },
+      setNarrowCardLayout(layouts) {
+        narrowLayouts = layouts || null;
+        if (innerWidth < 1024) {
+          cards.forEach(card => applyNarrowCardLayout(card, innerWidth, innerHeight));
+        }
+      },
       getStage() {
         return currentStage;
       },
       dispose() {
         live = false; cancelAnimationFrame(raf);
         removeEventListener('pointermove', onMove);
+        removeEventListener('touchmove', onMove);
+        removeEventListener('touchend', onTouchReset);
         removeEventListener('resize', resize);
         atmo.dispose();
         scene.traverse(o => {
           o.geometry && o.geometry.dispose();
           if (o.material) {
             (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
-          }
-        });
-        r.dispose();
-      }
-    };
-  }
-
-  /* =============== 3D LIBRARY SHELF =============== */
-  function shelf(canvas, games, onSelect) {
-    if (!games || !games.length) return { dispose() {} };
-    const r = makeRenderer(canvas, true); if (!r) return { dispose() {} };
-    const scene = new T.Scene();
-    const cam = new T.PerspectiveCamera(40, (canvas.clientWidth || 800) / (canvas.clientHeight || 500), 0.1, 100);
-    cam.position.set(0, 0.22, 4.3);
-    cam.lookAt(0, 0, 0);
-
-    // Clean, balanced studio lighting without harsh specular glare or point light flares on cards
-    const ambient = new T.AmbientLight(0xffffff, 0.95);
-    scene.add(ambient);
-
-    const keyLight = new T.DirectionalLight(0xffffff, 0.45);
-    keyLight.position.set(3, 6, 5);
-    scene.add(keyLight);
-
-    const fillLight = new T.DirectionalLight(0xffffff, 0.25);
-    fillLight.position.set(-3, -1, 3);
-    scene.add(fillLight);
-
-    const N = games.length;
-    const cardW = 1.95;
-    const cardH = cardW * 4 / 3;
-    const cardD = 0.085;
-    const minRadius = N > 1 ? 3.9 : 0;
-    const radius = N > 1 ? Math.max(minRadius, (N * 2.55) / (2 * Math.PI)) : 0;
-    const angleStep = N > 1 ? (2 * Math.PI) / N : 0;
-
-    // Carousel Group
-    const grp = new T.Group();
-    if (N > 1) {
-      grp.position.set(0, 0, -radius);
-    } else {
-      grp.position.set(0, 0, 0);
-    }
-    scene.add(grp);
-
-    let targetColor = new T.Color(0x7c5cff);
-
-    // Subtle floating stardust motes around carousel
-    const dustCount = 45;
-    const dustPos = new Float32Array(dustCount * 3);
-    const dustSeeds = new Float32Array(dustCount);
-    for (let i = 0; i < dustCount; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const rDist = (radius || 3) + (Math.random() - 0.5) * 3.5;
-      dustPos[i * 3] = Math.sin(ang) * rDist;
-      dustPos[i * 3 + 1] = (Math.random() - 0.5) * 3.2;
-      dustPos[i * 3 + 2] = (radius ? -radius : 0) + Math.cos(ang) * rDist;
-      dustSeeds[i] = Math.random() * Math.PI * 2;
-    }
-    const dustGeo = new T.BufferGeometry();
-    dustGeo.setAttribute('position', new T.BufferAttribute(dustPos, 3));
-    const dustTex = softTex(0.7);
-    const dustMat = new T.PointsMaterial({
-      size: 0.08,
-      map: dustTex,
-      color: 0xbfc9ff,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      blending: T.AdditiveBlending
-    });
-    const dustPoints = new T.Points(dustGeo, dustMat);
-    scene.add(dustPoints);
-
-    // Collector's Edition Materials
-    const boxGeo = new T.BoxGeometry(cardW, cardH, cardD);
-    const sideMat = new T.MeshStandardMaterial({
-      color: 0x1a1c28,
-      roughness: 0.22,
-      metalness: 0.85
-    });
-    const backMat = new T.MeshStandardMaterial({
-      color: 0x07080f,
-      roughness: 0.55,
-      metalness: 0.15
-    });
-
-    const maxAniso = r.capabilities ? r.capabilities.getMaxAnisotropy() : 4;
-    const cards = [];
-    const interactiveMeshes = [];
-
-    // Cover texture generator with luxury lacquer finish
-    function makeCoverTexture(game) {
-      const cv = document.createElement('canvas');
-      const W = 512;
-      const H = Math.round(W * 4 / 3);
-      cv.width = W; cv.height = H;
-      const ctx = cv.getContext('2d');
-      const cr = W * 0.065;
-
-      function renderBase() {
-        ctx.clearRect(0, 0, W, H);
-        if (window.GVArt && typeof window.GVArt.drawCover === 'function') {
-          window.GVArt.drawCover(cv, game, W);
-        } else {
-          ctx.fillStyle = game.accentColor || '#1e2230';
-          ctx.fillRect(0, 0, W, H);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 24px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(game.title || '', W / 2, H / 2);
-        }
-      }
-      renderBase();
-
-      const tex = new T.CanvasTexture(cv);
-      tex.anisotropy = maxAniso;
-      if (T.sRGBEncoding) tex.encoding = T.sRGBEncoding;
-
-      if (game.coverImage) {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          const iA = img.width / img.height, cA = W / H;
-          let sx = 0, sy = 0, sw = img.width, sh = img.height;
-          if (iA > cA) { sw = img.height * cA; sx = (img.width - sw) / 2; }
-          else { sh = img.width / cA; sy = (img.height - sh) / 2; }
-
-          ctx.clearRect(0, 0, W, H);
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(cr, 0); ctx.lineTo(W - cr, 0);
-          ctx.quadraticCurveTo(W, 0, W, cr); ctx.lineTo(W, H - cr);
-          ctx.quadraticCurveTo(W, H, W - cr, H); ctx.lineTo(cr, H);
-          ctx.quadraticCurveTo(0, H, 0, H - cr); ctx.lineTo(0, cr);
-          ctx.quadraticCurveTo(0, 0, cr, 0); ctx.closePath(); ctx.clip();
-          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-
-          // Subtle contrast bottom vignette
-          const bG = ctx.createLinearGradient(0, H * 0.7, 0, H);
-          bG.addColorStop(0, 'rgba(0,0,0,0)');
-          bG.addColorStop(1, 'rgba(0,0,0,0.5)');
-          ctx.fillStyle = bG;
-          ctx.fillRect(0, H * 0.7, W, H * 0.3);
-
-          ctx.restore();
-          tex.needsUpdate = true;
-        };
-        img.src = game.coverImage;
-      }
-
-      return tex;
-    }
-
-    // Build physical game boxes
-    for (let i = 0; i < N; i++) {
-      const g = games[i];
-      const tex = makeCoverTexture(g);
-      const faceMat = new T.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.85,
-        metalness: 0.0,
-        transparent: true,
-        opacity: 1
-      });
-
-      // Box materials: [right, left, top, bottom, front, back]
-      const mats = [
-        sideMat, sideMat, sideMat, sideMat,
-        faceMat, backMat
-      ];
-
-      const mesh = new T.Mesh(boxGeo, mats);
-      const theta = N > 1 ? i * angleStep : 0;
-      if (N > 1) {
-        mesh.position.set(radius * Math.sin(theta), 0, radius * Math.cos(theta));
-        mesh.rotation.y = theta;
-      } else {
-        mesh.position.set(0, 0, 0);
-      }
-
-      mesh.userData = { index: i, theta, game: g };
-      grp.add(mesh);
-      cards.push(mesh);
-      interactiveMeshes.push(mesh);
-    }
-
-    let raf, live = true;
-    let rotY = 0, targetRotY = 0;
-    let rotVel = 0;
-    let bankZ = 0;
-    let activeIndex = -1;
-
-    // Critically damped spring parameters
-    const springK = 0.082;
-    const springDamping = 0.82;
-
-    function snapToNearest() {
-      if (N <= 1) return;
-      const curStep = -targetRotY / angleStep;
-      const targetStep = Math.round(curStep);
-      targetRotY = -targetStep * angleStep;
-    }
-
-    function setActive(idx, notify) {
-      if (idx === activeIndex) return;
-      activeIndex = idx;
-      const g = games[activeIndex];
-      if (g) {
-        const hex = g.accentColor || '#7c5cff';
-        targetColor.set(hex);
-      }
-      if (notify && typeof onSelect === 'function') {
-        onSelect(activeIndex, false);
-      }
-    }
-
-    // Initial select
-    if (games.length) {
-      setActive(0, true);
-    }
-
-    // Interactive pointer & parallax gyro tracking
-    const raycaster = new T.Raycaster();
-    const mouse = new T.Vector2();
-    let isDragging = false;
-    let startX = 0, startY = 0;
-    let lastX = 0, lastTime = 0;
-    let velocity = 0;
-    let hasMoved = false;
-
-    let targetMouseX = 0, targetMouseY = 0;
-    let smoothMouseX = 0, smoothMouseY = 0;
-
-    function getPointerPos(e) {
-      const rect = canvas.getBoundingClientRect();
-      const clientX = e.clientX != null ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
-      const clientY = e.clientY != null ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
-      return {
-        x: ((clientX - rect.left) / rect.width) * 2 - 1,
-        y: -((clientY - rect.top) / rect.height) * 2 + 1,
-        rawX: clientX,
-        rawY: clientY
-      };
-    }
-
-    function onPointerDown(e) {
-      isDragging = true;
-      hasMoved = false;
-      const pos = getPointerPos(e);
-      startX = pos.rawX;
-      startY = pos.rawY;
-      lastX = pos.rawX;
-      lastTime = performance.now();
-      velocity = 0;
-      canvas.style.cursor = 'grabbing';
-    }
-
-    function onPointerMove(e) {
-      const pos = getPointerPos(e);
-      targetMouseX = Math.max(-1, Math.min(1, pos.x));
-      targetMouseY = Math.max(-1, Math.min(1, pos.y));
-
-      if (isDragging && N > 1) {
-        const dx = pos.rawX - lastX;
-        const dy = pos.rawY - startY;
-        if (Math.abs(pos.rawX - startX) > 4 || Math.abs(dy) > 4) {
-          hasMoved = true;
-        }
-        const now = performance.now();
-        const dt = Math.max(1, now - lastTime);
-        velocity = (dx / (canvas.clientWidth || 800)) * (1000 / dt) * 0.045;
-        lastX = pos.rawX;
-        lastTime = now;
-
-        targetRotY += (dx / (canvas.clientWidth || 800)) * Math.PI * 1.85;
-      } else if (!isDragging) {
-        // Hover raycast for cursor feedback
-        mouse.set(pos.x, pos.y);
-        raycaster.setFromCamera(mouse, cam);
-        const hits = raycaster.intersectObjects(interactiveMeshes);
-        if (hits.length && hits[0].object.visible) {
-          canvas.style.cursor = 'pointer';
-        } else {
-          canvas.style.cursor = 'grab';
-        }
-      }
-    }
-
-    function onPointerUp(e) {
-      if (!isDragging) return;
-      isDragging = false;
-      canvas.style.cursor = 'grab';
-
-      if (!hasMoved) {
-        // Click detected
-        const pos = getPointerPos(e);
-        mouse.set(pos.x, pos.y);
-        raycaster.setFromCamera(mouse, cam);
-        const hits = raycaster.intersectObjects(interactiveMeshes);
-        if (hits.length && hits[0].object.visible) {
-          const clickedCard = hits[0].object;
-          const clickedIdx = clickedCard.userData.index;
-          if (clickedIdx === activeIndex) {
-            // Clicked active front card -> open game page
-            if (typeof onSelect === 'function') {
-              onSelect(clickedIdx, true);
-            }
-          } else if (N > 1) {
-            // Clicked side card -> smoothly spin to bring it front & center
-            const cardTheta = clickedCard.userData.theta;
-            const diffAngle = Math.atan2(Math.sin(-cardTheta - targetRotY), Math.cos(-cardTheta - targetRotY));
-            targetRotY += diffAngle;
-          }
-          return;
-        }
-      }
-
-      // Add flick inertia
-      if (Math.abs(velocity) > 0.01) {
-        targetRotY += velocity * 0.42;
-      }
-      snapToNearest();
-    }
-
-    function onWheel(e) {
-      if (N <= 1) return;
-      e.preventDefault();
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      targetRotY -= delta * 0.0024;
-      snapToNearest();
-    }
-
-    canvas.addEventListener('pointerdown', onPointerDown, { passive: true });
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerup', onPointerUp, { passive: true });
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-
-    function resize() {
-      const w = canvas.clientWidth || 800, h = canvas.clientHeight || 500;
-      r.setSize(w, h, false);
-      cam.aspect = w / h;
-      cam.updateProjectionMatrix();
-    }
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    resize();
-
-    let t = 0;
-
-    function loop() {
-      if (!live) return;
-      raf = requestAnimationFrame(loop);
-      t += 0.016;
-
-      // Smooth mouse gyro parallax
-      smoothMouseX += (targetMouseX - smoothMouseX) * 0.08;
-      smoothMouseY += (targetMouseY - smoothMouseY) * 0.08;
-
-      // Drift floating motes
-      const pAttr = dustGeo.attributes.position;
-      const posArr = pAttr.array;
-      for (let i = 0; i < dustCount; i++) {
-        posArr[i * 3 + 1] += Math.sin(t * 0.8 + dustSeeds[i]) * 0.0015;
-      }
-      pAttr.needsUpdate = true;
-
-      if (N > 1) {
-        // Critically damped spring physics for rotation
-        const springForce = (targetRotY - rotY) * springK;
-        rotVel = (rotVel + springForce) * springDamping;
-        rotY += rotVel;
-        grp.rotation.y = rotY;
-
-        // Aerodynamic Banking Lean on Z
-        const targetBankZ = Math.max(-0.24, Math.min(0.24, -rotVel * 2.4));
-        bankZ += (targetBankZ - bankZ) * 0.12;
-
-        // Determine active card
-        const curStep = (-rotY) / angleStep;
-        let curIdx = Math.round(curStep) % N;
-        if (curIdx < 0) curIdx += N;
-        if (curIdx !== activeIndex) {
-          setActive(curIdx, true);
-        }
-
-        // Apply Cover Flow Splay Twist, Parallax & Elevation
-        for (let i = 0; i < N; i++) {
-          const card = cards[i];
-          const diff = Math.atan2(Math.sin(card.userData.theta + rotY), Math.cos(card.userData.theta + rotY));
-          const absDiff = Math.abs(diff);
-
-          if (absDiff < Math.PI / 2 + 0.38) {
-            card.visible = true;
-
-            // 1. Dynamic Scale: front card is large & dominant (1.16x), side cards taper down to 0.88x
-            const scale = 1.16 - Math.min(1, absDiff * 0.65) * 0.28;
-            card.scale.set(scale, scale, scale);
-
-            // 2. Front Hero Elevation & Antigravity Floating Wave
-            const heroWeight = Math.max(0, 1 - absDiff * 2.2);
-            const wave = Math.sin(t * 1.6 + card.userData.theta * 2.5) * 0.035;
-            card.position.y = (heroWeight * 0.22) + wave;
-
-            // 3. Cover Flow Splay Twist (Yaw on Y axis)
-            const splay = Math.sign(diff) * Math.pow(Math.min(1, absDiff / 1.6), 0.7) * 0.38;
-            card.rotation.y = card.userData.theta - splay;
-
-            // 4. Holographic Mouse Parallax Tilt (when card is near front)
-            if (heroWeight > 0.01) {
-              card.rotation.x = -smoothMouseY * 0.22 * heroWeight;
-              card.rotation.y += smoothMouseX * 0.26 * heroWeight;
-              card.rotation.z = bankZ * (1 - heroWeight * 0.75);
-            } else {
-              card.rotation.x = 0;
-              card.rotation.z = bankZ;
-            }
-
-            // 5. Specular highlight & face opacity taper
-            card.material[4].opacity = 1 - Math.min(1, absDiff / 1.8) * 0.35;
-          } else {
-            card.visible = false;
-          }
-        }
-      } else if (cards.length) {
-        // Single card idle floating & mouse parallax
-        const card = cards[0];
-        card.scale.set(1.15, 1.15, 1.15);
-        card.position.y = Math.sin(t * 1.6) * 0.04;
-        card.rotation.x = -smoothMouseY * 0.2;
-        card.rotation.y = smoothMouseX * 0.25;
-      }
-
-      r.render(scene, cam);
-    }
-    loop();
-
-    return {
-      dispose() {
-        live = false;
-        cancelAnimationFrame(raf);
-        ro.disconnect();
-        canvas.removeEventListener('pointerdown', onPointerDown);
-        window.removeEventListener('pointermove', onPointerMove);
-        window.removeEventListener('pointerup', onPointerUp);
-        canvas.removeEventListener('wheel', onWheel);
-
-        dustTex.dispose();
-        dustGeo.dispose();
-        dustMat.dispose();
-
-        scene.traverse(o => {
-          if (o.geometry) o.geometry.dispose();
-          if (o.material) {
-            (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
-              if (m.map) m.map.dispose();
-              m.dispose();
-            });
           }
         });
         r.dispose();
@@ -955,5 +577,5 @@
     return { dispose() { live = false; cancelAnimationFrame(raf); r.dispose(); } };
   }
 
-  window.GVScene = { hero, shelf, trophies, available: !!T };
+  window.GVScene = { hero, trophies, available: !!T };
 })();

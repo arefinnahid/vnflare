@@ -533,14 +533,17 @@
       }
     }
 
+    const hasWebGLHero = Boolean(window.GVScene && window.GVScene.available && !document.body.classList.contains('rm'));
+    const useSteppedStage = () => hasWebGLHero || window.innerWidth >= 1024;
+
     // Robust, responsive scroll & touchpad stepper (strictly 1 swipe = 1 stage)
     function handleWheel(e) {
       if (document.querySelector('#lightbox.on, .wp-lb-modal')) return;
 
-      if (window.innerWidth >= 1024) {
+      if (useSteppedStage()) {
         e.preventDefault();
       } else {
-        return; // Allow native mobile scrolling
+        return; // Allow native mobile scrolling only in reduced-motion / no-WebGL fallback
       }
 
       const now = performance.now();
@@ -574,23 +577,29 @@
       }
     }
 
-    // Touch Swipe handling on Tablets & Touch Desktops
+    // Touch Swipe handling on Phones, Tablets & Touch Desktops
     let touchStartY = 0;
     let touchStartX = 0;
+    let touchIgnored = false;
 
     function handleTouchStart(e) {
-      if (window.innerWidth < 1024 || !e.touches || !e.touches[0]) return;
+      if (!useSteppedStage() || !e.touches || !e.touches[0]) return;
+      if (e.target && e.target.closest && e.target.closest('a, button')) {
+        touchIgnored = true;
+        return;
+      }
+      touchIgnored = false;
       touchStartY = e.touches[0].clientY;
       touchStartX = e.touches[0].clientX;
     }
 
     function handleTouchEnd(e) {
-      if (window.innerWidth < 1024 || !e.changedTouches || !e.changedTouches[0]) return;
+      if (!useSteppedStage() || touchIgnored || !e.changedTouches || !e.changedTouches[0]) return;
       if (isTransitioning) return;
 
       const dy = touchStartY - e.changedTouches[0].clientY;
       const dx = touchStartX - e.changedTouches[0].clientX;
-      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 35) {
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 32) {
         const dir = dy > 0 ? 1 : -1;
         const targetStage = currentStage + dir;
         if (targetStage >= 0 && targetStage < TOTAL_STAGES) {
@@ -605,7 +614,7 @@
 
     // Keyboard navigation
     function handleKeyDown(e) {
-      if (window.innerWidth < 1024 || isTransitioning) return;
+      if (!useSteppedStage() || isTransitioning) return;
       if (['ArrowDown', 'PageDown', ' '].includes(e.key)) {
         e.preventDefault();
         if (currentStage < TOTAL_STAGES - 1) {
@@ -691,7 +700,7 @@
         t.style.transform = `translate(${mParX * -3}px, ${mParY * -2}px)`;
       });
     }
-    if (window.innerWidth < 1024) {
+    if (window.innerWidth < 1024 && !hasWebGLHero) {
       window.addEventListener('touchmove', handleMobileParallaxMove, { passive: true });
       window.addEventListener('touchend', handleMobileParallaxEnd, { passive: true });
       mobileParallaxLoop();
@@ -708,16 +717,85 @@
       unlock();
     };
 
+    function syncNarrowStageLayouts() {
+      const stages = $$('.home-stage[data-stage]');
+      if (!hasWebGLHero || window.innerWidth >= 1024) {
+        stages.forEach(s => {
+          const inner = s.querySelector('.fly-inner');
+          if (inner) inner.style.marginTop = '';
+        });
+        if (state.scene && typeof state.scene.setNarrowCardLayout === 'function') {
+          state.scene.setNarrowCardLayout(null);
+        }
+        return;
+      }
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isPhone = w <= 760;
+      const topSafe = isPhone ? 68 : 80;
+      const bottomSafe = isPhone ? 90 : 54;
+      const availH = Math.max(300, h - topSafe - bottomSafe);
+      const gap = isPhone ? (h < 740 ? 22 : 28) : 32;
+      const maxCardHCap = h * (isPhone ? (h < 740 ? 0.34 : 0.36) : 0.38);
+      const maxCardW = w * (isPhone ? 0.52 : 0.44);
+      const cardRatio = 4.6 / 3.4;
+
+      const layouts = {};
+      stages.forEach(s => {
+        const idx = parseInt(s.dataset.stage, 10);
+        const inner = s.querySelector('.fly-inner');
+        const textH = inner ? Math.max(96, inner.offsetHeight) : 160;
+        const maxCardH = Math.min(availH - textH - gap, maxCardHCap);
+        const cardH = Math.max(148, Math.min(maxCardH, maxCardW * cardRatio));
+        const groupH = cardH + gap + textH;
+        const groupTop = topSafe + Math.max(0, (availH - groupH) / 2);
+        const cardCenterY = groupTop + cardH / 2;
+        const textTop = groupTop + cardH + gap;
+
+        if (inner) inner.style.marginTop = `${Math.round(textTop)}px`;
+        layouts[idx] = {
+          centerFracY: cardCenterY / h,
+          heightFrac: cardH / h
+        };
+      });
+
+      if (state.scene && typeof state.scene.setNarrowCardLayout === 'function') {
+        state.scene.setNarrowCardLayout(layouts);
+      }
+    }
+
+    let layoutResizeTimer = null;
+    function handleLayoutResize() {
+      clearTimeout(layoutResizeTimer);
+      layoutResizeTimer = setTimeout(syncNarrowStageLayouts, 80);
+    }
+    window.addEventListener('resize', handleLayoutResize);
+
+    const prevLayoutCleanup = state.homeCleanup;
+    state.homeCleanup = () => {
+      window.removeEventListener('resize', handleLayoutResize);
+      clearTimeout(layoutResizeTimer);
+      if (prevLayoutCleanup) prevLayoutCleanup();
+    };
+
     $$('.btn').forEach(magnetic);
     mountHeroScene();
 
-    // Ensure 3D scene starts at Stage 0
+    // Ensure 3D scene starts at Stage 0 and every narrow stage has exact card-to-text spacing
     if (state.scene && typeof state.scene.setStage === 'function') {
       state.scene.setStage(0);
     }
+    syncNarrowStageLayouts();
+    requestAnimationFrame(syncNarrowStageLayouts);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if ($('#homeViewport')) syncNarrowStageLayouts();
+      });
+    }
 
-    // Mobile scroll-reveal animations via IntersectionObserver
-    if (window.innerWidth < 1024) {
+    // Mobile scroll-reveal animations only for static no-WebGL / reduced-motion fallback
+    if (window.innerWidth < 1024 && !hasWebGLHero) {
       // Mark all stages pending first, then reveal as they scroll in
       $$('.home-stage').forEach((s, i) => {
         const visual = s.querySelector('.fly-visual, .hero__visual');
@@ -895,22 +973,30 @@
 
   function mountHeroScene() {
     const cv = $('#hero-canvas');
-    if (isMobileViewport()) {
-      // Below the breakpoint the static .mobile-cards art (populated in
-      // pageHome) stands in for the flythrough — cheaper, and it can never
-      // overlap or bleed into the section text the way the 3D cards could.
+    const viewport = $('#homeViewport');
+    const canUse3D = Boolean(window.GVScene && window.GVScene.available && !document.body.classList.contains('rm'));
+
+    if (!canUse3D) {
+      // Fallback to 2D atmosphere + static cards only when WebGL is unavailable or reduced motion is enabled
       cv.style.display = 'none';
-      // Start mobile atmosphere canvas if not already running
+      document.body.classList.remove('is-home-3d');
+      if (viewport) {
+        viewport.classList.remove('has-3d-hero');
+        viewport.classList.add('no-3d-hero');
+      }
       if (!state.mobileAtmo) state.mobileAtmo = mobileAtmosphere();
       heroBP = true;
       return;
     }
-    cv.style.display = 'block';
-    // Tear down mobile atmosphere when switching to desktop
+
     if (state.mobileAtmo) { state.mobileAtmo.dispose(); state.mobileAtmo = null; }
-    if (window.GVScene && window.GVScene.available && !document.body.classList.contains('rm')) {
-      state.scene = window.GVScene.hero(cv, GAMES);
+    cv.style.display = 'block';
+    document.body.classList.add('is-home-3d');
+    if (viewport) {
+      viewport.classList.add('has-3d-hero');
+      viewport.classList.remove('no-3d-hero');
     }
+    state.scene = window.GVScene.hero(cv, GAMES);
     heroBP = false;
   }
   function unmountScenes() {
@@ -919,17 +1005,17 @@
     if (state.mobileAtmo) { state.mobileAtmo.dispose(); state.mobileAtmo = null; }
     state.sub.forEach(s => s && s.dispose && s.dispose()); state.sub = [];
     $('#hero-canvas').style.display = 'none';
+    document.body.classList.remove('is-home-3d');
     heroBP = null;
   }
-  // Re-check the breakpoint on resize/rotate while the home page is mounted,
-  // and swap the WebGL scene for the 2D fallback (or back) if it was crossed.
+  // Live 3D hero adapts seamlessly in scene.js resize() across all breakpoints
   let heroBP = null, heroResizeT = null;
   addEventListener('resize', () => {
     clearTimeout(heroResizeT);
     heroResizeT = setTimeout(() => {
-      if (heroBP === null || !$('.hero__visual')) return; // not on home page
-      const nowMobile = isMobileViewport();
-      if (nowMobile === heroBP) return; // breakpoint not crossed
+      if (heroBP === null || !$('.hero__visual')) return;
+      const nowFallback = !(window.GVScene && window.GVScene.available && !document.body.classList.contains('rm'));
+      if (nowFallback === heroBP) return;
       if (state.scene) { state.scene.dispose(); state.scene = null; }
       mountHeroScene();
     }, 150);
@@ -938,7 +1024,7 @@
   /* =====================================================
      PAGE: LIBRARY
      ===================================================== */
-  const lib = { q: '', platform: 'all', genre: 'all', status: 'all', sort: 'rating', view: 'grid' };
+  const lib = { q: '', platforms: [], genres: [], status: 'all', sort: 'rating' };
   function fuzzy(q, s) {
     q = q.toLowerCase(); s = s.toLowerCase();
     if (!q) return true; let i = 0;
@@ -946,40 +1032,99 @@
     return i === q.length;
   }
   function pageLibrary() {
-    const platforms = [...new Set(GAMES.flatMap(g => g.platforms))];
-    const genres = [...new Set(GAMES.flatMap(g => g.genres))];
+    const platforms = [...new Set(GAMES.flatMap(g => g.platforms).map(p => String(p).trim()).filter(Boolean))];
+    const genreMap = new Map();
+    GAMES.flatMap(g => g.genres).forEach(raw => {
+      const val = String(raw || '').trim();
+      if (!val) return;
+      const key = val.toLowerCase();
+      const prev = genreMap.get(key);
+      // Prefer capitalized form (e.g. "Open World" over "Open world")
+      if (!prev || (val.match(/\b[A-Z]/g) || []).length > (prev.match(/\b[A-Z]/g) || []).length) {
+        genreMap.set(key, val);
+      }
+    });
+    const genres = [...genreMap.values()];
+    lib.genres = lib.genres.filter(g => genreMap.has(g.toLowerCase())).map(g => g.toLowerCase());
+    lib.platforms = lib.platforms.filter(p => platforms.includes(p));
+
+    const sortOptions = [
+      { v: 'rating', label: 'My rating' },
+      { v: 'hours', label: 'Playtime' },
+      { v: 'finished', label: 'Date finished' },
+      { v: 'alpha', label: 'A → Z' },
+      { v: 'year', label: 'Release year' }
+    ];
+    const renderChips = (kind, items, activeList, extraClass = '') =>
+      ['all', ...items].map(p => {
+        const key = kind === 'genre' ? p.toLowerCase() : p;
+        const isActive = p === 'all' ? activeList.length === 0 : activeList.includes(key);
+        return `<button type="button" class="chip f-${kind} ${extraClass} ${isActive ? 'on' : ''}" data-v="${esc(key)}" aria-pressed="${isActive ? 'true' : 'false'}">${p === 'all' ? 'All' : esc(p)}</button>`;
+      }).join('');
+
     app.innerHTML = `
-      <section class="section wrap" style="padding-top:112px">
+      <section class="section wrap lib-section" style="padding-top:112px">
         <div class="eyebrow rv">${GAMES.length} titles · ${GAMES.reduce((a, g) => a + g.hoursPlayed, 0)} hours</div>
         <h1 class="rv" data-d="1" style="font-size:clamp(34px,6vw,74px)">The Library</h1>
-        <div class="toolbar rv" data-d="2">
+        <div class="toolbar lib-toolbar rv" data-d="2">
           <label class="search">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--on-surface-variant)"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--on-surface-variant);flex-shrink:0"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
             <input id="q" type="search" placeholder="Fuzzy search titles, genres, platforms…" autocomplete="off">
           </label>
-          <div class="nav-item" id="sort-dropdown">
-            <button class="dropdown-trigger" id="sort-btn" aria-expanded="false" style="background:var(--surface-container); border:1px solid var(--outline); padding:11px 16px;">
-              <span id="sort-label">Sort: My rating</span>
-              <svg class="dropdown-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:6px"><path d="m6 9 6 6 6-6"/></svg>
+          <div class="lib-actions">
+            <div class="nav-item" id="sort-dropdown">
+              <button type="button" class="dropdown-trigger" id="sort-btn" aria-expanded="false">
+                <span id="sort-label"><span class="sort-prefix">Sort: </span>My rating</span>
+                <svg class="dropdown-icon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="dropdown-panel" id="sort-panel">
+                ${sortOptions.map(o => `<a href="#" class="dropdown-item" style="display:block" data-v="${o.v}"><span class="sort-prefix">Sort: </span>${o.label}</a>`).join('')}
+              </div>
+            </div>
+            <button type="button" class="btn lib-filter-btn" id="filterToggle" aria-expanded="false" aria-controls="lib-sheet">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+              <span>Filters</span>
+              <span class="lib-filter-count" id="filterCount" hidden>0</span>
             </button>
-            <div class="dropdown-panel" id="sort-panel">
-              <a href="#" class="dropdown-item" style="display:block" data-v="rating">Sort: My rating</a>
-              <a href="#" class="dropdown-item" style="display:block" data-v="hours">Sort: Playtime</a>
-              <a href="#" class="dropdown-item" style="display:block" data-v="finished">Sort: Date finished</a>
-              <a href="#" class="dropdown-item" style="display:block" data-v="alpha">Sort: A → Z</a>
-              <a href="#" class="dropdown-item" style="display:block" data-v="year">Sort: Release year</a>
+          </div>
+        </div>
+        <div class="filters lib-filters rv" data-d="3">
+          <div class="frow">
+            <span class="lbl">Platform</span>
+            <div class="frow-scroll" role="group" aria-label="Filter by platform">${renderChips('platform', platforms, lib.platforms)}</div>
+          </div>
+          <div class="frow">
+            <span class="lbl">Genre</span>
+            <div class="frow-scroll" role="group" aria-label="Filter by genre">${renderChips('genre', genres, lib.genres)}</div>
+          </div>
+        </div>
+        <div class="lib-sheet-backdrop" id="lib-sheet-backdrop" aria-hidden="true">
+          <div class="lib-sheet" id="lib-sheet" role="dialog" aria-modal="true" aria-label="Filter library">
+            <div class="lib-sheet-handle" aria-hidden="true"></div>
+            <div class="lib-sheet-head">
+              <h2>Filters</h2>
+              <div class="lib-sheet-head-actions">
+                <button type="button" class="lib-sheet-reset" id="filterReset">Reset</button>
+                <button type="button" class="lib-sheet-close" id="filterClose" aria-label="Close filters">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="lib-sheet-body">
+              <div class="lib-sheet-group">
+                <div class="lib-sheet-label">Platform</div>
+                <div class="lib-sheet-chips">${renderChips('platform', platforms, lib.platforms, 'is-sheet')}</div>
+              </div>
+              <div class="lib-sheet-group">
+                <div class="lib-sheet-label">Genre <span class="lib-sheet-meta">${genres.length}</span></div>
+                <div class="lib-sheet-chips">${renderChips('genre', genres, lib.genres, 'is-sheet')}</div>
+              </div>
+            </div>
+            <div class="lib-sheet-foot">
+              <button type="button" class="lib-sheet-apply" id="filterApply">Show ${GAMES.length} games</button>
             </div>
           </div>
-          <button class="btn" id="viewToggle">3D shelf</button>
         </div>
-        <div class="filters rv" data-d="3">
-
-          <div class="frow"><span class="lbl">Platform</span>${['all', ...platforms].map(p =>
-      `<button class="chip f-platform ${p === 'all' ? 'on' : ''}" data-v="${p}">${p === 'all' ? 'All' : esc(p)}</button>`).join('')}</div>
-          <div class="frow"><span class="lbl">Genre</span>${['all', ...genres].map(p =>
-        `<button class="chip f-genre ${p === 'all' ? 'on' : ''}" data-v="${p}">${p === 'all' ? 'All' : esc(p)}</button>`).join('')}</div>
-        </div>
-        <div id="shelf-host"></div>
         <div class="grid" id="grid"></div>
         <div class="empty" id="empty" style="display:none">No games match those filters. The vault is judging you.</div>
       </section>`;
@@ -990,37 +1135,133 @@
     // Custom Dropdown Logic
     const sortBtn = $('#sort-btn'), sortPanel = $('#sort-panel'), sortLabel = $('#sort-label');
     const sortItems = $$('.dropdown-item', sortPanel);
-    const activeSort = [...sortItems].find(i => i.dataset.v === lib.sort);
-    if (activeSort) sortLabel.textContent = activeSort.textContent;
+    const setSortText = val => {
+      const opt = sortOptions.find(o => o.v === val) || sortOptions[0];
+      sortLabel.innerHTML = `<span class="sort-prefix">Sort: </span>${esc(opt.label)}`;
+    };
+    setSortText(lib.sort);
 
     sortBtn.addEventListener('click', e => {
       e.stopPropagation();
       const isOpen = sortPanel.classList.toggle('is-open');
       sortBtn.setAttribute('aria-expanded', isOpen);
     });
-    document.addEventListener('click', () => {
+    const onDocClick = () => {
+      if (!document.body.contains(sortPanel)) {
+        document.removeEventListener('click', onDocClick);
+        if (sheetBackdrop && sheetBackdrop.parentNode) sheetBackdrop.remove();
+        document.body.classList.remove('lib-sheet-open');
+        return;
+      }
       sortPanel.classList.remove('is-open');
       sortBtn.setAttribute('aria-expanded', false);
-    });
+    };
+    document.addEventListener('click', onDocClick);
     sortItems.forEach(item => {
       item.addEventListener('click', e => {
         e.preventDefault();
         lib.sort = item.dataset.v;
-        sortLabel.textContent = item.textContent;
+        setSortText(lib.sort);
+        sortPanel.classList.remove('is-open');
+        sortBtn.setAttribute('aria-expanded', false);
         render();
       });
     });
-    ['platform', 'genre'].forEach(k => $$('.f-' + k).forEach(b => b.addEventListener('click', () => {
-      lib[k] = b.dataset.v; $$('.f-' + k).forEach(x => x.classList.toggle('on', x === b)); audio.blip(660); render();
+
+    // Bottom sheet controls (mobile) — mount on document.body to escape <main> stacking context
+    const oldSheet = document.body.querySelector(':scope > #lib-sheet-backdrop');
+    if (oldSheet) oldSheet.remove();
+    const sheetBackdrop = $('#lib-sheet-backdrop');
+    if (sheetBackdrop) document.body.appendChild(sheetBackdrop);
+    const sheet = $('#lib-sheet');
+    const filterToggle = $('#filterToggle');
+    const filterCount = $('#filterCount');
+    const filterReset = $('#filterReset');
+    const filterClose = $('#filterClose');
+    const filterApply = $('#filterApply');
+
+    const syncFilterUI = () => {
+      [['platform', lib.platforms], ['genre', lib.genres]].forEach(([k, activeList]) => {
+        $$('.f-' + k).forEach(x => {
+          const isOn = x.dataset.v === 'all' ? activeList.length === 0 : activeList.includes(x.dataset.v);
+          x.classList.toggle('on', isOn);
+          x.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        });
+      });
+      const count = lib.platforms.length + lib.genres.length;
+      if (filterCount) {
+        filterCount.textContent = String(count);
+        filterCount.hidden = count === 0;
+      }
+      if (filterToggle) filterToggle.classList.toggle('has-active', count > 0);
+      if (filterReset) filterReset.disabled = count === 0;
+    };
+
+    const setSheetOpen = open => {
+      if (!sheetBackdrop || !sheet) return;
+      sheetBackdrop.classList.toggle('is-open', open);
+      sheetBackdrop.setAttribute('aria-hidden', open ? 'false' : 'true');
+      if (filterToggle) filterToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      document.body.classList.toggle('lib-sheet-open', open);
+      if (open) {
+        const activeInSheet = $('.lib-sheet-chips .chip.on', sheet);
+        if (activeInSheet) activeInSheet.scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    if (filterToggle) filterToggle.addEventListener('click', () => { audio.blip(560); setSheetOpen(true); });
+    if (filterClose) filterClose.addEventListener('click', () => setSheetOpen(false));
+    if (filterApply) filterApply.addEventListener('click', () => { audio.blip(660); setSheetOpen(false); });
+    if (sheetBackdrop) sheetBackdrop.addEventListener('click', e => {
+      if (e.target === sheetBackdrop) setSheetOpen(false);
+    });
+    if (filterReset) filterReset.addEventListener('click', () => {
+      lib.platforms = [];
+      lib.genres = [];
+      syncFilterUI();
+      audio.blip(480);
+      render();
+    });
+    const onSheetKey = e => {
+      if (!document.body.contains(sortPanel)) {
+        document.removeEventListener('keydown', onSheetKey);
+        if (sheetBackdrop && sheetBackdrop.parentNode) sheetBackdrop.remove();
+        document.body.classList.remove('lib-sheet-open');
+        return;
+      }
+      if (e.key === 'Escape' && sheetBackdrop.classList.contains('is-open')) setSheetOpen(false);
+    };
+    document.addEventListener('keydown', onSheetKey);
+
+    [['platform', 'platforms'], ['genre', 'genres']].forEach(([k, field]) => $$('.f-' + k).forEach(b => b.addEventListener('click', () => {
+      const val = b.dataset.v;
+      if (val === 'all') {
+        lib[field] = [];
+      } else {
+        const idx = lib[field].indexOf(val);
+        if (idx >= 0) lib[field].splice(idx, 1);
+        else lib[field].push(val);
+      }
+      syncFilterUI();
+      audio.blip(660);
+      render();
     })));
-    $('#viewToggle').addEventListener('click', () => { lib.view = lib.view === 'grid' ? 'shelf' : 'grid'; audio.blip(520); render(); });
+    const onRouteLeave = () => {
+      if (!document.body.contains(sortPanel)) {
+        if (sheetBackdrop && sheetBackdrop.parentNode) sheetBackdrop.remove();
+        document.body.classList.remove('lib-sheet-open');
+        window.removeEventListener('popstate', onRouteLeave);
+      }
+    };
+    window.addEventListener('popstate', onRouteLeave);
+    syncFilterUI();
     render();
 
     function filtered() {
       let out = GAMES.filter(g =>
         (lib.status === 'all' || g.status === lib.status) &&
-        (lib.platform === 'all' || g.platforms.includes(lib.platform)) &&
-        (lib.genre === 'all' || g.genres.includes(lib.genre)) &&
+        (!lib.platforms.length || lib.platforms.some(p => g.platforms.includes(p))) &&
+        (!lib.genres.length || lib.genres.every(tag => g.genres.some(x => x.toLowerCase() === tag))) &&
         (!lib.q || fuzzy(lib.q, g.title) || (g.genres + ' ' + g.platforms + ' ' + (g.version || '')).toLowerCase().includes(lib.q.toLowerCase())));
       const s = lib.sort;
       out.sort((a, b) =>
@@ -1032,73 +1273,13 @@
       return out;
     }
     function render() {
-      const list = filtered(), grid = $('#grid'), host = $('#shelf-host');
-      $('#viewToggle').textContent = lib.view === 'grid' ? '3D shelf' : 'Grid view';
-      state.sub.forEach(s => s && s.dispose && s.dispose()); state.sub = [];
-      host.innerHTML = '';
+      const list = filtered(), grid = $('#grid');
+      if (filterApply) filterApply.textContent = list.length === 1 ? 'Show 1 game' : `Show ${list.length} games`;
       $('#empty').style.display = list.length ? 'none' : 'block';
-      if (lib.view === 'shelf' && window.GVScene.available && list.length) {
-        grid.style.display = 'none';
-        host.innerHTML = `<div id="shelf-wrap">
-          <canvas id="shelf-canvas"></canvas>
-          <div class="shelf-hint">Drag · scroll to spin · click to open</div>
-          <div class="shelf-hud">
-            <div class="shelf-title-wrap"><h2 class="st"></h2></div>
-            <div class="shelf-meta-wrap"><div class="ss"></div></div>
-          </div>
-        </div>`;
-        const hudT = $('.shelf-hud .st'), hudS = $('.shelf-hud .ss');
-        let currentSlug = null;
-        let titleAnim = null;
-        let metaAnim = null;
-
-        function updateShelfTitle(g) {
-          if (!g) return;
-          if (g.slug === currentSlug) return;
-          currentSlug = g.slug;
-
-          const metaText = `${g.platforms.join(' · ')} · ${g.hoursPlayed}h · ${STATUS[g.status].label}${g.rating ? ' · ' + g.rating.toFixed(1) : ''}`;
-          document.documentElement.style.setProperty('--game', g.accentColor);
-          document.documentElement.style.setProperty('--game-accent-glow', (g.accentColor || '#7c5cff') + '55');
-
-          // Dynamic kinetic motion on title: slide up, spring settle, deblur
-          if (titleAnim) titleAnim.cancel();
-          hudT.textContent = g.title;
-          titleAnim = hudT.animate([
-            { transform: 'translateY(24px) scale(0.92)', opacity: 0, filter: 'blur(10px)' },
-            { transform: 'translateY(-2px) scale(1.02)', opacity: 1, filter: 'blur(0px)', offset: 0.72 },
-            { transform: 'translateY(0) scale(1)', opacity: 1, filter: 'blur(0px)', offset: 1.0 }
-          ], {
-            duration: 380,
-            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-            fill: 'forwards'
-          });
-
-          // Staggered kinetic motion on metadata
-          if (metaAnim) metaAnim.cancel();
-          hudS.textContent = metaText;
-          metaAnim = hudS.animate([
-            { transform: 'translateY(14px)', opacity: 0, filter: 'blur(6px)' },
-            { transform: 'translateY(0)', opacity: 1, filter: 'blur(0px)' }
-          ], {
-            duration: 420,
-            delay: 45,
-            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-            fill: 'forwards'
-          });
-        }
-
-        state.sub.push(window.GVScene.shelf($('#shelf-canvas'), list, (i, clicked) => {
-          const g = list[i]; if (!g) return;
-          if (clicked) { go('/game/' + g.slug, g.accentColor); return; }
-          updateShelfTitle(g);
-        }));
-      } else {
-        grid.style.display = '';
-        grid.innerHTML = '';
-        list.forEach((g, i) => { const c = card(g); c.dataset.d = String(i % 5); grid.appendChild(c); });
-        observeReveals(grid);
-      }
+      grid.style.display = '';
+      grid.innerHTML = '';
+      list.forEach((g, i) => { const c = card(g); c.dataset.d = String(i % 5); grid.appendChild(c); });
+      observeReveals(grid);
     }
   }
 
@@ -2542,10 +2723,10 @@
                     <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
                     <span>Reload</span>
                   </button>
-                  <button class="streams-dock-btn" id="streamsPopoutBtn" title="Open Stream in Popout Window">
+                  <a class="streams-dock-btn" id="streamsPopoutBtn" target="_blank" rel="noopener noreferrer" title="Open Stream in Popout Window" aria-disabled="true">
                     <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
                     <span>Popout</span>
-                  </button>
+                  </a>
                 </div>
               </div>
             </div>
@@ -2626,6 +2807,31 @@
 
     let currentSelectSeq = 0;
 
+    function resolveStreamUrl(rawUrl, ch) {
+      let streamUrl = rawUrl || (ch && ch.src) || '';
+      if (streamUrl && (streamUrl.includes('.m3u8') || streamUrl.includes('.mpd') || (ch && ch.useAetherPlayer) || (!streamUrl.includes('/embed') && !streamUrl.includes('ntv.cx')))) {
+        streamUrl = `./aether-player/player.html?src=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent((ch && ch.name) || '')}&autoplay=true&live=true`;
+      }
+      if (streamUrl) {
+        try {
+          streamUrl = new URL(streamUrl, window.location.href).href;
+        } catch (e) { }
+      }
+      return streamUrl;
+    }
+
+    function syncPopoutLink(url) {
+      const btn = $('#streamsPopoutBtn');
+      if (!btn) return;
+      if (url) {
+        btn.setAttribute('href', url);
+        btn.removeAttribute('aria-disabled');
+      } else {
+        btn.removeAttribute('href');
+        btn.setAttribute('aria-disabled', 'true');
+      }
+    }
+
     async function selectChannel(ch) {
       if (!ch) return;
       currentChannel = ch;
@@ -2648,11 +2854,9 @@
       });
 
       function setPlayerSrc(rawUrl) {
+        const streamUrl = resolveStreamUrl(rawUrl, ch);
+        syncPopoutLink(streamUrl);
         if (!iframe) return;
-        let streamUrl = rawUrl || ch.src || '';
-        if (streamUrl && (streamUrl.includes('.m3u8') || streamUrl.includes('.mpd') || ch.useAetherPlayer || (!streamUrl.includes('/embed') && !streamUrl.includes('ntv.cx')))) {
-          streamUrl = `./aether-player/player.html?src=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent(ch.name || '')}&autoplay=true&live=true`;
-        }
         if (iframe.src !== streamUrl) {
           iframe.src = streamUrl;
         }
@@ -2695,10 +2899,8 @@
               }
             } catch (e) { }
           }
-          let streamUrl = currentChannel.embedUrl || currentChannel.src || '';
-          if (streamUrl && (streamUrl.includes('.m3u8') || streamUrl.includes('.mpd') || currentChannel.useAetherPlayer || (!streamUrl.includes('/embed') && !streamUrl.includes('ntv.cx')))) {
-            streamUrl = `./aether-player/player.html?src=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent(currentChannel.name || '')}&autoplay=true&live=true`;
-          }
+          const streamUrl = resolveStreamUrl(currentChannel.embedUrl, currentChannel);
+          syncPopoutLink(streamUrl);
           iframe.src = 'about:blank';
           setTimeout(() => {
             iframe.src = streamUrl;
@@ -2710,16 +2912,18 @@
 
     const popoutBtn = $('#streamsPopoutBtn');
     if (popoutBtn) {
-      popoutBtn.addEventListener('click', () => {
-        if (currentChannel) {
-          let streamUrl = currentChannel.embedUrl || currentChannel.src || '';
-          if (streamUrl && (streamUrl.includes('.m3u8') || streamUrl.includes('.mpd') || currentChannel.useAetherPlayer || (!streamUrl.includes('/embed') && !streamUrl.includes('ntv.cx')))) {
-            streamUrl = `./aether-player/player.html?src=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent(currentChannel.name || '')}&autoplay=true&live=true`;
-          }
-          if (streamUrl) {
-            window.open(streamUrl, '_blank', 'noopener,noreferrer');
-          }
+      popoutBtn.addEventListener('click', (e) => {
+        if (!currentChannel) {
+          e.preventDefault();
+          return;
         }
+        const streamUrl = resolveStreamUrl(currentChannel.embedUrl, currentChannel);
+        if (!streamUrl) {
+          e.preventDefault();
+          return;
+        }
+        popoutBtn.setAttribute('href', streamUrl);
+        popoutBtn.removeAttribute('aria-disabled');
       });
     }
 
@@ -3221,6 +3425,240 @@
   }
 
   /* =====================================================
+     UNIFIED PLAYLIST PANEL COMPONENT (SFW SHARED ASSET)
+     ===================================================== */
+  function getPlaylistPref(key, fallbackKey) {
+    try {
+      const val = localStorage.getItem(key);
+      if (val !== null) return val === 'true';
+      if (fallbackKey) return localStorage.getItem(fallbackKey) === 'true';
+    } catch (e) {}
+    return false;
+  }
+
+  function setPlaylistPref(key, val, syncKey) {
+    try {
+      localStorage.setItem(key, String(val));
+      if (syncKey) localStorage.setItem(syncKey, String(val));
+    } catch (e) {}
+  }
+
+  function getNextPlaylistIndex(currentIndex, total, { loop = false, shuffle = false } = {}) {
+    if (!total || total <= 1) {
+      return loop && total === 1 ? 0 : -1;
+    }
+    if (shuffle) {
+      const pool = [];
+      for (let i = 0; i < total; i++) {
+        if (i !== currentIndex) pool.push(i);
+      }
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)] : -1;
+    }
+    const nextIdx = currentIndex + 1;
+    if (nextIdx >= total) {
+      return loop ? 0 : -1;
+    }
+    return nextIdx;
+  }
+
+  function renderPlaylistPanelHtml({
+    title = '',
+    byline = '',
+    currentIndex = 0,
+    items = [],
+    loopKey = 'gv_playlist_loop',
+    shuffleKey = 'gv_playlist_shuffle',
+    fallbackLoopKey = '',
+    fallbackShuffleKey = '',
+  }) {
+    const safeIdx = currentIndex >= 0 && currentIndex < items.length ? currentIndex : 0;
+    const isLoop = getPlaylistPref(loopKey, fallbackLoopKey);
+    const isShuffle = getPlaylistPref(shuffleKey, fallbackShuffleKey);
+
+    const itemsHtml = items.map((item, idx) => {
+      const isCurrent = idx === safeIdx;
+      const itemAttrs = Object.entries(item.attrs || {})
+        .filter(([, v]) => v !== undefined && v !== null)
+        .map(([k, v]) => `${k}="${esc(String(v))}"`)
+        .join(' ');
+      const tag = item.href ? 'a' : 'div';
+      const hrefAttr = item.href ? ` href="${esc(item.href)}"` : '';
+      const roleAttr = item.href ? '' : ' role="button" tabindex="0"';
+
+      return `
+        <${tag} class="ytd-playlist-panel-video-renderer ${isCurrent ? 'selected' : ''}"${hrefAttr}${roleAttr} data-playlist-index="${idx}" ${itemAttrs}>
+          <div id="index-container">
+            ${isCurrent ? `
+              <div class="yt-playlist-playing-icon" title="Now playing">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </div>
+            ` : `
+              <span id="index">${idx + 1}</span>
+            `}
+          </div>
+          <div id="thumbnail-container">
+            <div class="yt-playlist-item-thumb">
+              ${item.extraThumbHtml || ''}
+              <img src="${esc(item.thumbnail || '')}" alt="${esc(item.title || '')}" class="yt-playlist-item-img" loading="lazy" decoding="async" onload="this.classList.add('is-loaded')" onerror="this.style.opacity='0';" />
+              ${item.duration ? `<span class="duration-badge">${esc(item.duration)}</span>` : ''}
+            </div>
+          </div>
+          <div id="meta">
+            <h4 id="video-title" title="${esc(item.title || '')}">
+              ${esc(item.title || '')}
+            </h4>
+            <div id="byline-container">
+              <span class="yt-playlist-byline">${esc(item.bylineLeft || '')}</span>
+              ${item.bylineRight ? `<span class="yt-playlist-date">• ${esc(item.bylineRight)}</span>` : ''}
+            </div>
+          </div>
+        </${tag}>
+      `;
+    }).join('');
+
+    return `
+      <div class="ytd-playlist-panel-renderer" id="playlistPanel">
+        <div id="container">
+          <div class="header">
+            <div id="header-contents">
+              <div id="header-top-row">
+                <div id="header-description">
+                  <h3 class="title">
+                    <span class="ytAttributedStringHost" title="${esc(title)}">
+                      ${esc(title)}
+                    </span>
+                  </h3>
+                  <div class="publisher-container">
+                    <span class="byline-artist-name">${esc(byline)}</span>
+                    <span class="index-message-wrapper" id="ytPlaylistIndexMsg"> • ${items.length ? safeIdx + 1 : 0} / ${items.length}</span>
+                  </div>
+                </div>
+                <div id="top-level-buttons" class="top-level-buttons">
+                  <button type="button" class="yt-playlist-action-btn yt-playlist-loop-btn ${isLoop ? 'active' : ''}" id="ytPlaylistLoopBtn" title="Loop playlist" aria-label="Loop playlist" aria-pressed="${isLoop}">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M21 13v1c0 2.21-1.79 4-4 4H5.41l3.3 3.29-.71.71L3.65 18l4.35-4.35.71.71L5.41 17H17c1.65 0 3-1.35 3-3v-1h1zm-1-8H7c-1.65 0-3 1.35-3 3v1H3V8c0-2.21 1.79-4 4-4h11.59l-3.3-3.29.71-.71L20.35 6l-4.35 4.35-.71-.71L18.59 7z"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="yt-playlist-action-btn yt-playlist-shuffle-btn ${isShuffle ? 'active' : ''}" id="ytPlaylistShuffleBtn" title="Shuffle playlist" aria-label="Shuffle playlist" aria-pressed="${isShuffle}">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.42-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.12z"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="items" class="playlist-items">
+            ${itemsHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function updatePlaylistPanelActive(panelEl, activeIndex, totalCount) {
+    if (!panelEl) return;
+    const rows = panelEl.querySelectorAll('.ytd-playlist-panel-video-renderer');
+    const playIconHtml = '<div class="yt-playlist-playing-icon" title="Now playing"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>';
+    let selectedEl = null;
+
+    rows.forEach((el, idx) => {
+      const rowIdx = el.dataset.playlistIndex !== undefined ? Number(el.dataset.playlistIndex) : idx;
+      const isCurrent = rowIdx === activeIndex;
+      el.classList.toggle('selected', isCurrent);
+      const indexBox = el.querySelector('#index-container');
+      if (indexBox) {
+        indexBox.innerHTML = isCurrent ? playIconHtml : `<span id="index">${rowIdx + 1}</span>`;
+      }
+      if (isCurrent) selectedEl = el;
+    });
+
+    const msg = panelEl.querySelector('#ytPlaylistIndexMsg');
+    if (msg && totalCount) {
+      msg.textContent = ` • ${activeIndex + 1} / ${totalCount}`;
+    }
+
+    const itemsContainer = panelEl.querySelector('#items');
+    if (selectedEl && itemsContainer) {
+      setTimeout(() => {
+        const top = selectedEl.offsetTop - itemsContainer.offsetTop;
+        const bottom = top + selectedEl.offsetHeight;
+        if (top < itemsContainer.scrollTop) {
+          itemsContainer.scrollTo({ top: Math.max(0, top - 6), behavior: 'smooth' });
+        } else if (bottom > itemsContainer.scrollTop + itemsContainer.clientHeight) {
+          itemsContainer.scrollTo({ top: bottom - itemsContainer.clientHeight + 6, behavior: 'smooth' });
+        }
+      }, 60);
+    }
+  }
+
+  function bindPlaylistPanelControls(panelEl, {
+    loopKey = 'gv_playlist_loop',
+    shuffleKey = 'gv_playlist_shuffle',
+    fallbackLoopKey = '',
+    fallbackShuffleKey = '',
+    onItemSelect = null,
+    onPrefChange = null,
+  } = {}) {
+    if (!panelEl) return;
+
+    const selectedItem = panelEl.querySelector('.ytd-playlist-panel-video-renderer.selected');
+    const itemsContainer = panelEl.querySelector('#items');
+    if (selectedItem && itemsContainer) {
+      setTimeout(() => {
+        const top = selectedItem.offsetTop - itemsContainer.offsetTop;
+        const bottom = top + selectedItem.offsetHeight;
+        if (top < itemsContainer.scrollTop || bottom > itemsContainer.scrollTop + itemsContainer.clientHeight) {
+          itemsContainer.scrollTo({ top: Math.max(0, top - 6), behavior: 'smooth' });
+        }
+      }, 120);
+    }
+
+    const loopBtn = panelEl.querySelector('#ytPlaylistLoopBtn');
+    const shuffleBtn = panelEl.querySelector('#ytPlaylistShuffleBtn');
+    if (loopBtn) {
+      loopBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const next = !getPlaylistPref(loopKey, fallbackLoopKey);
+        setPlaylistPref(loopKey, next, fallbackLoopKey);
+        loopBtn.classList.toggle('active', next);
+        loopBtn.setAttribute('aria-pressed', String(next));
+        if (typeof onPrefChange === 'function') {
+          onPrefChange({ loop: next, shuffle: getPlaylistPref(shuffleKey, fallbackShuffleKey) });
+        }
+      });
+    }
+    if (shuffleBtn) {
+      shuffleBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const next = !getPlaylistPref(shuffleKey, fallbackShuffleKey);
+        setPlaylistPref(shuffleKey, next, fallbackShuffleKey);
+        shuffleBtn.classList.toggle('active', next);
+        shuffleBtn.setAttribute('aria-pressed', String(next));
+        if (typeof onPrefChange === 'function') {
+          onPrefChange({ loop: getPlaylistPref(loopKey, fallbackLoopKey), shuffle: next });
+        }
+      });
+    }
+
+    if (typeof onItemSelect === 'function') {
+      panelEl.querySelectorAll('.ytd-playlist-panel-video-renderer').forEach((row, idx) => {
+        const trigger = (e) => {
+          e.preventDefault();
+          const targetIdx = row.dataset.playlistIndex !== undefined ? Number(row.dataset.playlistIndex) : idx;
+          onItemSelect(targetIdx, row);
+        };
+        row.addEventListener('click', trigger);
+        if (row.tagName !== 'A') {
+          row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') trigger(e);
+          });
+        }
+      });
+    }
+  }
+
+  /* =====================================================
      VIXEN PLUS HIDDEN NETWORK VAULT & SCENES
      ===================================================== */
 
@@ -3512,93 +3950,39 @@
     `;
   }
 
-  function renderPlaylistPanelHtml(playlist, currentSceneId) {
+  function renderVixenPlaylistPanelHtml(playlist, currentSceneId) {
     const channels = window.GV_VIXEN_CHANNELS || {};
     const chNames = (playlist.channels || []).map(c => (channels[c] || {}).name || c).join(', ');
     const curIdx = playlist.scenes.findIndex(s => String(s.video_id) === String(currentSceneId));
-    const isLoop = (function() {
-      try { return localStorage.getItem('gv_vixen_playlist_loop') === 'true'; } catch(e) { return false; }
-    })();
-    const isShuffle = (function() {
-      try { return localStorage.getItem('gv_vixen_playlist_shuffle') === 'true'; } catch(e) { return false; }
-    })();
 
-    const itemsHtml = playlist.scenes.map((s, idx) => {
-      const isCurrent = String(s.video_id) === String(currentSceneId);
-      const itemChSlug = getChannelSlug(s.channel || playlist.channels[0] || 'vixen');
-      const itemCh = channels[s.channel] || {};
-      const itemUrl = `/courses/vixen-plus/${itemChSlug}/${s.video_id}?list=${playlist.slug}`;
-      const displayDur = formatVixenDuration(s.duration || '');
-
-      return `
-        <a class="ytd-playlist-panel-video-renderer ${isCurrent ? 'selected' : ''}" href="${itemUrl}" data-scene-id="${esc(s.video_id)}" data-channel-slug="${itemChSlug}" data-title="${esc(s.title)}" data-slug="${esc(s.slug || '')}">
-          <div id="index-container">
-            ${isCurrent ? `
-              <div class="yt-playlist-playing-icon" title="Now playing">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-              </div>
-            ` : `
-              <span id="index">${idx + 1}</span>
-            `}
-          </div>
-          <div id="thumbnail-container">
-            <div class="yt-playlist-item-thumb">
-              <video class="vixen-card-video vixen-recom-video" muted loop playsinline preload="none"></video>
-              <img src="${esc(s.thumbnail || '')}" alt="${esc(s.title)}" class="yt-playlist-item-img" loading="lazy" decoding="async" onload="this.classList.add('is-loaded')" onerror="this.style.opacity='0';" />
-              ${displayDur ? `<span class="duration-badge">${esc(displayDur)}</span>` : ''}
-            </div>
-          </div>
-          <div id="meta">
-            <h4 id="video-title" title="${esc(s.title)}">
-              ${esc(s.title)}
-            </h4>
-            <div id="byline-container">
-              <span class="yt-playlist-byline">${esc(itemCh.name || s.channel || 'Studio')}</span>
-              ${s.date ? `<span class="yt-playlist-date">• ${esc(formatVixenDateFormatted(s.date))}</span>` : ''}
-            </div>
-          </div>
-        </a>
-      `;
-    }).join('');
-
-    return `
-      <div class="ytd-playlist-panel-renderer" id="playlistPanel">
-        <div id="container">
-          <div class="header">
-            <div id="header-contents">
-              <div id="header-top-row">
-                <div id="header-description">
-                  <h3 class="title">
-                    <span class="ytAttributedStringHost" title="${esc(playlist.title)}">
-                      ${esc(playlist.title)}
-                    </span>
-                  </h3>
-                  <div class="publisher-container">
-                    <span class="byline-artist-name">${esc(chNames)}</span>
-                    <span class="index-message-wrapper"> • ${curIdx >= 0 ? curIdx + 1 : 1} / ${playlist.scenes.length}</span>
-                  </div>
-                </div>
-                <div id="top-level-buttons" class="top-level-buttons">
-                  <button type="button" class="yt-playlist-action-btn yt-playlist-loop-btn ${isLoop ? 'active' : ''}" id="ytPlaylistLoopBtn" title="Loop playlist" aria-label="Loop playlist">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                      <path d="M21 13v1c0 2.21-1.79 4-4 4H5.41l3.3 3.29-.71.71L3.65 18l4.35-4.35.71.71L5.41 17H17c1.65 0 3-1.35 3-3v-1h1zm-1-8H7c-1.65 0-3 1.35-3 3v1H3V8c0-2.21 1.79-4 4-4h11.59l-3.3-3.29.71-.71L20.35 6l-4.35 4.35-.71-.71L18.59 7z"/>
-                    </svg>
-                  </button>
-                  <button type="button" class="yt-playlist-action-btn yt-playlist-shuffle-btn ${isShuffle ? 'active' : ''}" id="ytPlaylistShuffleBtn" title="Shuffle playlist" aria-label="Shuffle playlist">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                      <path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.42-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.12z"/>
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div id="items" class="playlist-items">
-            ${itemsHtml}
-          </div>
-        </div>
-      </div>
-    `;
+    return renderPlaylistPanelHtml({
+      title: playlist.title || '',
+      byline: chNames,
+      currentIndex: curIdx >= 0 ? curIdx : 0,
+      loopKey: 'gv_playlist_loop',
+      shuffleKey: 'gv_playlist_shuffle',
+      fallbackLoopKey: 'gv_vixen_playlist_loop',
+      fallbackShuffleKey: 'gv_vixen_playlist_shuffle',
+      items: playlist.scenes.map((s) => {
+        const itemChSlug = getChannelSlug(s.channel || playlist.channels[0] || 'vixen');
+        const itemCh = channels[s.channel] || {};
+        return {
+          title: s.title || '',
+          href: `/courses/vixen-plus/${itemChSlug}/${s.video_id}?list=${playlist.slug}`,
+          thumbnail: s.thumbnail || '',
+          extraThumbHtml: '<video class="vixen-card-video vixen-recom-video" muted loop playsinline preload="none"></video>',
+          duration: formatVixenDuration(s.duration || ''),
+          bylineLeft: itemCh.name || s.channel || 'Studio',
+          bylineRight: s.date ? formatVixenDateFormatted(s.date) : '',
+          attrs: {
+            'data-scene-id': s.video_id,
+            'data-channel-slug': itemChSlug,
+            'data-title': s.title || '',
+            'data-slug': s.slug || ''
+          }
+        };
+      })
+    });
   }
 
   function attachHoverPreviewEvents(container) {
@@ -4727,7 +5111,7 @@
 
           <!-- Right Column: Seamless Top-Aligned Playlist Panel OR Recommended Videos -->
           <div class="vixen-recom-sidebar" id="vixenRecomShelf">
-            ${activePlaylist ? renderPlaylistPanelHtml(activePlaylist, scene.id) : `
+            ${activePlaylist ? renderVixenPlaylistPanelHtml(activePlaylist, scene.id) : `
               <div class="vixen-recom-scroll" id="vixenRecomList">
                 ${renderRecommendedListHtml(recommended, scene.id, channel)}
               </div>
@@ -4883,38 +5267,61 @@
       mountSteamPreviewEngine(photosetContainer, scene.ph, scene.t || scene.title, false);
     }
 
-    // Interactive Playlist Panel Controls (Auto-scroll active item into view & loop/shuffle)
+    // Interactive Playlist Panel Controls (Migrated Shared SFW Component + Hover Previews)
     const playlistPanel = $('#playlistPanel');
+    function bindVixenAutoplayQueue() {
+      if (!window.VixenAutoplay || !iframe) return;
+      if (window._currentVixenAutoplayUnbind) {
+        window._currentVixenAutoplayUnbind();
+      }
+
+      let autoplayList = recommended;
+      if (activePlaylist && activePlaylist.scenes && activePlaylist.scenes.length > 1) {
+        const isShuffle = getPlaylistPref('gv_playlist_shuffle', 'gv_vixen_playlist_shuffle');
+        const isLoop = getPlaylistPref('gv_playlist_loop', 'gv_vixen_playlist_loop');
+        const curIdx = activePlaylist.scenes.findIndex(s => String(s.video_id) === String(scene.id));
+        const nextIdx = getNextPlaylistIndex(curIdx, activePlaylist.scenes.length, { loop: isLoop, shuffle: isShuffle });
+
+        if (nextIdx >= 0) {
+          const target = activePlaylist.scenes[nextIdx];
+          const allSc = (window.GV_VIXEN_SCENES && window.GV_VIXEN_SCENES[target.channel]) || [];
+          const fullScene = allSc.find(s => String(s.id) === String(target.video_id)) || {
+            id: target.video_id,
+            t: target.title,
+            c: target.channel,
+            d: target.date,
+            dur: target.duration,
+            th: target.thumbnail,
+            slug: target.slug
+          };
+          fullScene._playlistSlug = activePlaylist.slug;
+          autoplayList = [fullScene, ...recommended.filter(s => String(s.id) !== String(target.video_id))];
+        }
+      }
+
+      window._currentVixenAutoplayUnbind = window.VixenAutoplay.bindPlayer(
+        iframe,
+        scene,
+        autoplayList,
+        channelKey,
+        (url) => {
+          if (activePlaylist && !url.includes('list=')) {
+            url += `${url.includes('?') ? '&' : '?'}list=${encodeURIComponent(activePlaylist.slug)}`;
+          }
+          go(url);
+        }
+      );
+    }
+
     if (playlistPanel && activePlaylist) {
       attachHoverPreviewEvents(playlistPanel);
-
-      const selectedItem = playlistPanel.querySelector('.ytd-playlist-panel-video-renderer.selected');
-      if (selectedItem) {
-        setTimeout(() => {
-          selectedItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        }, 120);
-      }
-
-      const loopBtn = $('#ytPlaylistLoopBtn');
-      const shuffleBtn = $('#ytPlaylistShuffleBtn');
-      if (loopBtn) {
-        loopBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          const curr = localStorage.getItem('gv_vixen_playlist_loop') === 'true';
-          const next = !curr;
-          try { localStorage.setItem('gv_vixen_playlist_loop', String(next)); } catch (err) {}
-          loopBtn.classList.toggle('active', next);
-        });
-      }
-      if (shuffleBtn) {
-        shuffleBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          const curr = localStorage.getItem('gv_vixen_playlist_shuffle') === 'true';
-          const next = !curr;
-          try { localStorage.setItem('gv_vixen_playlist_shuffle', String(next)); } catch (err) {}
-          shuffleBtn.classList.toggle('active', next);
-        });
-      }
+      bindPlaylistPanelControls(playlistPanel, {
+        loopKey: 'gv_playlist_loop',
+        shuffleKey: 'gv_playlist_shuffle',
+        fallbackLoopKey: 'gv_vixen_playlist_loop',
+        fallbackShuffleKey: 'gv_vixen_playlist_shuffle',
+        onPrefChange: () => bindVixenAutoplayQueue(),
+      });
     }
 
     const playerWrap = $('.course-player-wrap');
@@ -4981,61 +5388,7 @@
     }
 
     // Synchronize autoplay queue and next sequence via VixenAutoplay
-    if (window.VixenAutoplay && iframe) {
-      if (window._currentVixenAutoplayUnbind) {
-        window._currentVixenAutoplayUnbind();
-      }
-
-      let autoplayList = recommended;
-      if (activePlaylist && activePlaylist.scenes && activePlaylist.scenes.length > 1) {
-        const isShuffle = (function() {
-          try { return localStorage.getItem('gv_vixen_playlist_shuffle') === 'true'; } catch (e) { return false; }
-        })();
-        const isLoop = (function() {
-          try { return localStorage.getItem('gv_vixen_playlist_loop') === 'true'; } catch (e) { return false; }
-        })();
-        const curIdx = activePlaylist.scenes.findIndex(s => String(s.video_id) === String(scene.id));
-        let nextIdx = -1;
-        if (isShuffle) {
-          const pool = activePlaylist.scenes.map((_, i) => i).filter(i => i !== curIdx);
-          if (pool.length > 0) nextIdx = pool[Math.floor(Math.random() * pool.length)];
-        } else {
-          nextIdx = curIdx + 1;
-          if (nextIdx >= activePlaylist.scenes.length) {
-            nextIdx = isLoop ? 0 : -1;
-          }
-        }
-
-        if (nextIdx >= 0) {
-          const target = activePlaylist.scenes[nextIdx];
-          const allSc = (window.GV_VIXEN_SCENES && window.GV_VIXEN_SCENES[target.channel]) || [];
-          const fullScene = allSc.find(s => String(s.id) === String(target.video_id)) || {
-            id: target.video_id,
-            t: target.title,
-            c: target.channel,
-            d: target.date,
-            dur: target.duration,
-            th: target.thumbnail,
-            slug: target.slug
-          };
-          fullScene._playlistSlug = activePlaylist.slug;
-          autoplayList = [fullScene, ...recommended.filter(s => String(s.id) !== String(target.video_id))];
-        }
-      }
-
-      window._currentVixenAutoplayUnbind = window.VixenAutoplay.bindPlayer(
-        iframe,
-        scene,
-        autoplayList,
-        channelKey,
-        (url) => {
-          if (activePlaylist && !url.includes('list=')) {
-            url += `${url.includes('?') ? '&' : '?'}list=${encodeURIComponent(activePlaylist.slug)}`;
-          }
-          go(url);
-        }
-      );
-    }
+    bindVixenAutoplayQueue();
 
     observeReveals(app);
   }
@@ -5115,103 +5468,6 @@
       });
     }
 
-    let currentLecIndex = 0;
-    let activeChapter = 'All';
-    let filterQuery = '';
-
-    app.innerHTML = `
-      <div class="course-detail-page">
-        <!-- Top Breadcrumb Bar -->
-        <div class="course-back-bar">
-          <a class="course-back-link" href="/courses" title="Return to All Courses">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-            <span>Courses</span>
-          </a>
-          <span class="course-back-sep">/</span>
-          <span class="course-back-curr">${esc(course.title)}</span>
-        </div>
-
-        <!-- Main Workspace (Desktop: Side-by-Side | Mobile: Stacked) -->
-        <div class="course-detail-main" id="courseMain">
-          <!-- Left: Player Column -->
-          <div class="course-player-col">
-            <!-- 16:9 Cinematic Player Frame -->
-            <div class="course-player-wrap">
-              <iframe id="courseIframe" class="course-player-frame" src="about:blank" allow="fullscreen; autoplay; encrypted-media"></iframe>
-            </div>
-
-            <!-- Polished Lecture Dock Console -->
-            <div class="course-dock">
-              <!-- Title with ample breathing space at top -->
-              <h1 class="course-dock-title" id="courseActiveName">Loading lecture…</h1>
-
-              <!-- Action Row: PFP with Name on left, Prev/Next/Reload on right -->
-              <div class="course-dock-action-row">
-                <div class="course-dock-author">
-                  <div class="course-dock-pfp-wrap">
-                    <img class="course-dock-pfp" src="https://cdn.redwansmethod.com/images/11-1775669475180.jpg" alt="Moheminul Omi" loading="lazy" />
-                  </div>
-                  <div class="course-dock-author-meta">
-                    <span class="course-dock-author-name">Moheminul Omi</span>
-                    <svg class="course-dock-verified" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="#3897f0" title="Verified Instructor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-                  </div>
-                </div>
-
-                <!-- Integrated Segmented Navigation Remote -->
-                <div class="course-dock-remote">
-                  <button class="course-remote-btn" id="coursePrevBtn" title="Previous Lecture">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-                    <span>Prev</span>
-                  </button>
-                  <div class="course-remote-divider"></div>
-                  <button class="course-remote-btn" id="courseNextBtn" title="Next Lecture">
-                    <span>Next</span>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right: Course Playlist Shelf -->
-          <div class="course-shelf" id="courseShelf">
-            <div class="course-shelf-header">
-              <div class="course-shelf-title-wrap">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                <span class="course-shelf-title">Course Lectures</span>
-              </div>
-              <span class="course-shelf-count" id="courseLecturesCount">${allLectures.length}</span>
-            </div>
-
-            <div class="course-search-wrap">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="text" id="courseSearchInput" placeholder="Search lectures..." autocomplete="off" />
-              <button class="clear-btn" id="courseSearchClear" aria-label="Clear search"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
-            </div>
-
-            <div class="course-filter-tabs" id="courseChapterFilters"></div>
-
-            <div class="course-playlist-scroll">
-              <div class="course-playlist-list" id="coursePlaylistList"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    const iframe = $('#courseIframe');
-    const searchInput = $('#courseSearchInput');
-    const searchClear = $('#courseSearchClear');
-    const filterTabs = $('#courseChapterFilters');
-    const playlistContainer = $('#coursePlaylistList');
-    const countBadge = $('#courseLecturesCount');
-    const activeName = $('#courseActiveName');
-    const activeChapterBadge = $('#courseActiveChapter');
-    const lectureProgress = $('#courseLectureProgress');
-    const prevBtn = $('#coursePrevBtn');
-    const nextBtn = $('#courseNextBtn');
-    const reloadBtn = $('#courseReloadBtn');
-
     const CHAPTER_NAMES = {
       '1': 'ICT: World and Bangladesh Perspective',
       '01': 'ICT: World and Bangladesh Perspective',
@@ -5244,12 +5500,98 @@
       return `${chapName} - ${chapNum} - ${lecNum} - ${mentor}`;
     }
 
-    function selectLecture(index) {
+    let currentLecIndex = 0;
+    const instructorName = course.instructor || 'Moheminul Omi';
+    const playlistItems = allLectures.map((lec) => ({
+      title: formatLectureTitle(lec),
+      thumbnail: course.thumbnail || '',
+      duration: lec.duration || '',
+      bylineLeft: lec.chapter || lec.chapterName || 'Chapter 01',
+      bylineRight: course.instructor || 'Omi Sir',
+      attrs: { 'data-id': lec.id }
+    }));
+
+    app.innerHTML = `
+      <div class="course-detail-page">
+        <!-- Top Breadcrumb Bar -->
+        <div class="course-back-bar">
+          <a class="course-back-link" href="/courses" title="Return to All Courses">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            <span>Courses</span>
+          </a>
+          <span class="course-back-sep">/</span>
+          <span class="course-back-curr">${esc(course.title)}</span>
+        </div>
+
+        <!-- Main Workspace (Desktop: Side-by-Side | Mobile: Stacked) -->
+        <div class="course-detail-main" id="courseMain">
+          <!-- Left: Player Column -->
+          <div class="course-player-col">
+            <!-- 16:9 Cinematic Player Frame -->
+            <div class="course-player-wrap">
+              <iframe id="courseIframe" class="course-player-frame" src="about:blank" allow="fullscreen; autoplay; encrypted-media"></iframe>
+            </div>
+
+            <!-- Polished Lecture Dock Console -->
+            <div class="course-dock">
+              <!-- Title with ample breathing space at top -->
+              <h1 class="course-dock-title" id="courseActiveName">Loading lecture…</h1>
+
+              <!-- Action Row: PFP with Name on left, Prev/Next on right -->
+              <div class="course-dock-action-row">
+                <div class="course-dock-author">
+                  <div class="course-dock-pfp-wrap">
+                    <img class="course-dock-pfp" src="https://cdn.redwansmethod.com/images/11-1775669475180.jpg" alt="${esc(instructorName)}" loading="lazy" />
+                  </div>
+                  <div class="course-dock-author-meta">
+                    <span class="course-dock-author-name">${esc(instructorName)}</span>
+                    <svg class="course-dock-verified" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="#3897f0" title="Verified Instructor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                  </div>
+                </div>
+
+                <!-- Integrated Segmented Navigation Remote -->
+                <div class="course-dock-remote">
+                  <button class="course-remote-btn" id="coursePrevBtn" title="Previous Lecture">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                    <span>Prev</span>
+                  </button>
+                  <div class="course-remote-divider"></div>
+                  <button class="course-remote-btn" id="courseNextBtn" title="Next Lecture">
+                    <span>Next</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Unified Playlist Panel Shelf -->
+          <div class="course-shelf course-playlist-shelf" id="courseShelf">
+            ${renderPlaylistPanelHtml({
+              title: course.title || 'Course Playlist',
+              byline: instructorName,
+              currentIndex: 0,
+              items: playlistItems,
+            })}
+          </div>
+        </div>
+      </div>
+    `;
+
+    const iframe = $('#courseIframe');
+    const activeName = $('#courseActiveName');
+    const prevBtn = $('#coursePrevBtn');
+    const nextBtn = $('#courseNextBtn');
+    const playlistPanel = $('#playlistPanel');
+
+    let playerFrameReady = false;
+
+    function selectLecture(index, opts = {}) {
       if (index < 0 || index >= allLectures.length) return;
       currentLecIndex = index;
       const cur = allLectures[index];
 
-      if (window.innerWidth < 1024) {
+      if (!opts.skipScroll && window.innerWidth < 1024) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -5258,33 +5600,46 @@
         activeName.textContent = formattedTitle;
         activeName.title = formattedTitle;
       }
-      if (activeChapterBadge) {
-        const s = activeChapterBadge.querySelector('span');
-        if (s) s.textContent = cur.chapter || cur.chapterName;
-      }
-      if (lectureProgress) {
-        lectureProgress.textContent = `Lecture ${index + 1} of ${allLectures.length}`;
-      }
 
       if (iframe) {
         const streamSrc = cur.streamUrl || cur.src || '';
-        const playerUrl = `./aether-player/player.html?src=${encodeURIComponent(streamSrc)}&poster=${encodeURIComponent(course.thumbnail)}&autoplay=true`;
-        iframe.src = playerUrl;
+        const poster = course.thumbnail || '';
+        const playerUrl = `./aether-player/player.html?src=${encodeURIComponent(streamSrc)}&title=${encodeURIComponent(formattedTitle)}&poster=${encodeURIComponent(poster)}&autoplay=true`;
+        if (playerFrameReady && iframe.contentWindow && iframe.src && iframe.src !== 'about:blank') {
+          try {
+            iframe.contentWindow.postMessage({
+              type: 'load',
+              src: streamSrc,
+              poster,
+              title: formattedTitle,
+              autoplay: true
+            }, '*');
+          } catch (err) {
+            playerFrameReady = false;
+            iframe.src = playerUrl;
+          }
+        } else {
+          playerFrameReady = false;
+          iframe.src = playerUrl;
+        }
       }
 
-      $$('.course-lecture-item', playlistContainer).forEach((el) => {
-        const isCurrent = el.dataset.id === cur.id;
-        el.classList.toggle('playing', isCurrent);
-      });
-
-      const activeEl = playlistContainer.querySelector(`.course-lecture-item[data-id="${cur.id}"]`);
-      if (activeEl) {
-        activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
+      updatePlaylistPanelActive(playlistPanel, index, allLectures.length);
     }
+
+    bindPlaylistPanelControls(playlistPanel, {
+      onItemSelect: (idx) => selectLecture(idx),
+    });
 
     if (prevBtn) {
       prevBtn.addEventListener('click', () => {
+        if (!allLectures.length) return;
+        const isShuffle = getPlaylistPref('gv_playlist_shuffle');
+        if (isShuffle && allLectures.length > 1) {
+          const nextIdx = getNextPlaylistIndex(currentLecIndex, allLectures.length, { loop: true, shuffle: true });
+          if (nextIdx >= 0) selectLecture(nextIdx);
+          return;
+        }
         if (currentLecIndex > 0) selectLecture(currentLecIndex - 1);
         else selectLecture(allLectures.length - 1);
       });
@@ -5292,125 +5647,91 @@
 
     if (nextBtn) {
       nextBtn.addEventListener('click', () => {
-        if (currentLecIndex < allLectures.length - 1) selectLecture(currentLecIndex + 1);
-        else selectLecture(0);
+        if (!allLectures.length) return;
+        const isShuffle = getPlaylistPref('gv_playlist_shuffle');
+        const nextIdx = getNextPlaylistIndex(currentLecIndex, allLectures.length, { loop: true, shuffle: isShuffle });
+        if (nextIdx >= 0) selectLecture(nextIdx);
       });
     }
 
-    if (reloadBtn) {
-      reloadBtn.addEventListener('click', () => {
-        const cur = allLectures[currentLecIndex];
-        if (iframe && cur) {
-          iframe.src = 'about:blank';
-          const streamSrc = cur.streamUrl || cur.src || '';
-          setTimeout(() => {
-            iframe.src = `./aether-player/player.html?src=${encodeURIComponent(streamSrc)}&poster=${encodeURIComponent(course.thumbnail)}&autoplay=true`;
-          }, 60);
-        }
-      });
+    if (window._coursePlayerMsgHandler) {
+      window.removeEventListener('message', window._coursePlayerMsgHandler);
     }
-
-    function renderChapterTabs() {
-      if (!filterTabs) return;
-      filterTabs.innerHTML = '';
-      const rawChapters = allLectures.map(l => l.chapter || l.chapterName).filter(Boolean);
-      const uniqueChapters = [...new Set(rawChapters)];
-      const chapters = ['All', ...uniqueChapters];
-      chapters.forEach(chName => {
-        const btn = document.createElement('button');
-        btn.className = 'streams-fpill' + (chName === activeChapter ? ' active' : '');
-        btn.textContent = chName;
-        btn.addEventListener('click', () => {
-          activeChapter = chName;
-          renderChapterTabs();
-          renderLecturesList();
-        });
-        filterTabs.appendChild(btn);
-      });
-    }
-
-    function renderLecturesList() {
-      if (!playlistContainer) return;
-      const q = filterQuery.toLowerCase();
-      const filtered = allLectures.filter(lec => {
-        const matchChapter = activeChapter === 'All' || lec.chapter === activeChapter || lec.chapterName === activeChapter;
-        const formatted = formatLectureTitle(lec).toLowerCase();
-        const matchQuery = !q || formatted.includes(q) || lec.title.toLowerCase().includes(q) || (lec.chapterName && lec.chapterName.toLowerCase().includes(q));
-        return matchChapter && matchQuery;
-      });
-
-      if (countBadge) countBadge.textContent = filtered.length;
-
-      if (!filtered.length) {
-        playlistContainer.innerHTML = '<div style="padding:24px;text-align:center;color:var(--on-surface-variant);font-size:13px">No lectures found matching criteria</div>';
+    window._coursePlayerMsgHandler = (e) => {
+      if (!document.body.contains(iframe)) {
+        window.removeEventListener('message', window._coursePlayerMsgHandler);
+        window._coursePlayerMsgHandler = null;
         return;
       }
+      if (!e.data) return;
+      if (e.data.type === 'player-ready') {
+        playerFrameReady = true;
+      } else if (e.data.type === 'player-play-next') {
+        const isShuffle = getPlaylistPref('gv_playlist_shuffle');
+        const nextIdx = getNextPlaylistIndex(currentLecIndex, allLectures.length, { loop: true, shuffle: isShuffle });
+        if (nextIdx >= 0) selectLecture(nextIdx);
+      } else if (e.data.type === 'player-video-ended') {
+        if (e.data.autoplay === false) return;
+        const isLoop = getPlaylistPref('gv_playlist_loop');
+        const isShuffle = getPlaylistPref('gv_playlist_shuffle');
+        const nextIdx = getNextPlaylistIndex(currentLecIndex, allLectures.length, { loop: isLoop, shuffle: isShuffle });
+        if (nextIdx >= 0) selectLecture(nextIdx);
+      }
+    };
+    window.addEventListener('message', window._coursePlayerMsgHandler);
 
-      playlistContainer.innerHTML = '';
-      filtered.forEach((lec) => {
-        const globalIdx = allLectures.indexOf(lec);
-        const isCurrent = globalIdx === currentLecIndex;
-        const formattedTitle = formatLectureTitle(lec);
-        const item = document.createElement('div');
-        item.className = 'course-lecture-item' + (isCurrent ? ' playing' : '');
-        item.dataset.id = lec.id;
-        item.innerHTML = `
-          <div class="course-lecture-thumb">
-            <img src="${esc(course.thumbnail)}" alt="" loading="lazy" />
-            <span class="course-lecture-num">${globalIdx + 1}</span>
-          </div>
-          <div class="course-lecture-info">
-            <div class="course-lecture-title" title="${esc(formattedTitle)}">${esc(formattedTitle)}</div>
-            <div class="course-lecture-sub">
-              <span>${esc(lec.chapter || 'Chapter 01')}</span>
-              <span>·</span>
-              <span>${esc(course.instructor || 'Omi Sir')}</span>
-            </div>
-          </div>
-        `;
-        item.addEventListener('click', () => {
-          selectLecture(globalIdx);
-        });
-        playlistContainer.appendChild(item);
-      });
-    }
-
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        filterQuery = e.target.value.trim();
-        if (searchClear) searchClear.classList.toggle('visible', filterQuery.length > 0);
-        renderLecturesList();
-      });
-    }
-    if (searchClear) {
-      searchClear.addEventListener('click', () => {
-        if (searchInput) searchInput.value = '';
-        filterQuery = '';
-        searchClear.classList.remove('visible');
-        renderLecturesList();
-      });
-    }
-
-    renderChapterTabs();
-    renderLecturesList();
-    selectLecture(0);
+    selectLecture(0, { skipScroll: true });
 
     const playerWrap = document.querySelector('.course-player-wrap');
     const shelf = document.getElementById('courseShelf');
-    function syncShelfHeight() {
+    function syncCourseShelfHeight() {
+      const panel = document.getElementById('playlistPanel');
+      const isTheatre = document.body.classList.contains('theatre-mode-active') ||
+        Boolean(document.getElementById('courseMain')?.classList.contains('theatre-mode-active'));
+      if (isTheatre) {
+        if (shelf) {
+          shelf.style.height = '';
+          shelf.style.maxHeight = '';
+        }
+        if (panel) {
+          panel.style.height = '';
+          panel.style.maxHeight = '640px';
+          const itemsEl = panel.querySelector('#items');
+          const headerEl = panel.querySelector('.header');
+          const hh = headerEl ? headerEl.offsetHeight : 68;
+          if (itemsEl) itemsEl.style.maxHeight = Math.max(240, 640 - hh) + 'px';
+        }
+        return;
+      }
       if (playerWrap && shelf && window.innerWidth >= 1024) {
-        shelf.style.height = playerWrap.offsetHeight + 'px';
-      } else if (shelf) {
-        shelf.style.height = '';
+        const h = playerWrap.offsetHeight;
+        shelf.style.height = h + 'px';
+        if (panel) {
+          panel.style.height = h + 'px';
+          panel.style.maxHeight = h + 'px';
+          const itemsEl = panel.querySelector('#items');
+          const headerEl = panel.querySelector('.header');
+          const hh = headerEl ? headerEl.offsetHeight : 68;
+          if (itemsEl) itemsEl.style.maxHeight = Math.max(200, h - hh) + 'px';
+        }
+      } else {
+        if (shelf) shelf.style.height = '';
+        if (panel) {
+          panel.style.height = '';
+          panel.style.maxHeight = '520px';
+          const itemsEl = panel.querySelector('#items');
+          if (itemsEl) itemsEl.style.maxHeight = '420px';
+        }
       }
     }
+    window._syncCourseShelfHeight = syncCourseShelfHeight;
     if (window.ResizeObserver && playerWrap) {
-      const ro = new ResizeObserver(() => syncShelfHeight());
+      const ro = new ResizeObserver(() => syncCourseShelfHeight());
       ro.observe(playerWrap);
     }
-    window.addEventListener('resize', syncShelfHeight);
-    setTimeout(syncShelfHeight, 60);
-    setTimeout(syncShelfHeight, 350);
+    window.addEventListener('resize', syncCourseShelfHeight);
+    setTimeout(syncCourseShelfHeight, 60);
+    setTimeout(syncCourseShelfHeight, 350);
   }
 
   /* =====================================================
@@ -5523,6 +5844,9 @@
   }
 
   function render() {
+    const staleLibSheet = document.getElementById('lib-sheet-backdrop');
+    if (staleLibSheet) staleLibSheet.remove();
+    document.body.classList.remove('lib-sheet-open');
     let cleanPath = normalizePath(location.pathname);
     if (location.hash && location.hash.length > 1) {
       cleanPath = normalizePath(location.hash);
@@ -5669,6 +5993,8 @@
       // Merge into GAMES safely
       let addedGames = 0;
       privateGames.forEach(g => {
+        if (typeof normalizeGameAssets === 'function') normalizeGameAssets(g);
+        else if (typeof window.GV_RESOLVE_SRC_ASSET === 'function') window.GV_RESOLVE_SRC_ASSET(g);
         if (!GAMES.find(existing => existing.slug === g.slug)) {
           GAMES.push(g);
           addedGames++;
@@ -5678,6 +6004,8 @@
       // Merge into STREAM_CHANNELS safely
       let addedStreams = 0;
       privateStreams.forEach(s => {
+        if (s && s.src && typeof srcAssetUrl === 'function') s.src = srcAssetUrl(s.src);
+        if (s && s.logo && typeof srcAssetUrl === 'function') s.logo = srcAssetUrl(s.logo);
         if (!STREAM_CHANNELS.find(existing => existing.id === s.id)) {
           STREAM_CHANNELS.push(s);
           addedStreams++;
@@ -5820,6 +6148,31 @@
     }
   });
 
+  // Dev site helper: turn relative `src/...` asset paths into absolute `/src/...` paths,
+  // so the player iframe (and downloads) resolve them from the site root, not from `/aether-player/`.
+  function resolveRootSrcAsset(val) {
+    if (!val || typeof val !== 'string') return val || '';
+    const trimmed = val.trim();
+    if (/^(?:https?:|data:|blob:|\/)/i.test(trimmed)) return trimmed;
+    const stripped = trimmed.replace(/^\.?\//, '');
+    if (stripped.startsWith('src/')) return '/' + stripped;
+    return trimmed;
+  }
+  function normalizeRootGameAssets(g) {
+    if (!g || typeof g !== 'object') return g;
+    if (g.coverImage) g.coverImage = resolveRootSrcAsset(g.coverImage);
+    if (g.bannerImage) g.bannerImage = resolveRootSrcAsset(g.bannerImage);
+    if (g.media && typeof g.media === 'object') {
+      if (g.media.video) g.media.video = resolveRootSrcAsset(g.media.video);
+      if (Array.isArray(g.media.images)) g.media.images = g.media.images.map(resolveRootSrcAsset);
+      if (Array.isArray(g.media.wallpapers)) g.media.wallpapers = g.media.wallpapers.map(resolveRootSrcAsset);
+    }
+    if (Array.isArray(g.saves)) g.saves.forEach(s => { if (s && s.path) s.path = resolveRootSrcAsset(s.path); });
+    return g;
+  }
+  window.GV_RESOLVE_SRC_ASSET = normalizeRootGameAssets;
+  if (Array.isArray(window.GV_GAMES)) window.GV_GAMES.forEach(normalizeRootGameAssets);
+
 })();
 
 window.addEventListener("message", (e) => {
@@ -5859,6 +6212,9 @@ window.addEventListener("message", (e) => {
 
     if (typeof window._syncVixenRecomHeight === "function") {
       window._syncVixenRecomHeight();
+    }
+    if (typeof window._syncCourseShelfHeight === "function") {
+      window._syncCourseShelfHeight();
     }
 
     setTimeout(() => {
