@@ -1149,9 +1149,9 @@ window.GV_PROFILE = {
     { year: "2024", label: "The Vault", note: "Started archiving every save file I own." }
   ],
   socials: [
-    ["Steam", "steamcommunity.com/id/vixen"],
+    ["Steam", "steamcommunity.com/id/arefinnahid07"],
     ["Backloggd", "backloggd.com/u/vixen"],
-    ["Email", "vixennetwork01@gmail.com"]
+    ["Email", "arefinnahid00@gmail.com"]
   ]
 };
 

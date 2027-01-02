@@ -1,0 +1,9 @@
+name = "vnflare"
+compatibility_date = "2024-09-23"
+pages_build_output_dir = "."
+
+[vars]
+VNFLARE_SRC_ORIGIN = "https://vnflare-src.pages.dev"
+
+[env.production.vars]
+VNFLARE_SRC_ORIGIN = "https://vnflare-src.pages.dev"

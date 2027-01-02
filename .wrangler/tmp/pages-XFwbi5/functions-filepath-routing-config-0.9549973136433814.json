@@ -1,0 +1,77 @@
+{
+  "routes": [
+    {
+      "routePath": "/api/previews/resolve",
+      "mountPath": "/api/previews",
+      "method": "",
+      "module": [
+        "api/previews/resolve.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/src/%5B%5Bpath%5D%5D",
+      "mountPath": "/api/src",
+      "method": "",
+      "module": [
+        "api/src/%5B%5Bpath%5D%5D.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/vixen/health",
+      "mountPath": "/api/vixen",
+      "method": "",
+      "module": [
+        "api/vixen/health.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/vixen/scene",
+      "mountPath": "/api/vixen",
+      "method": "",
+      "module": [
+        "api/vixen/scene.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/vixen/scenes",
+      "mountPath": "/api/vixen",
+      "method": "",
+      "module": [
+        "api/vixen/scenes.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/vixen/videos",
+      "mountPath": "/api/vixen",
+      "method": "",
+      "module": [
+        "api/vixen/videos.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/src/:path*",
+      "mountPath": "/api/src",
+      "method": "",
+      "module": [
+        "api/src/[[path]].js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/stream",
+      "mountPath": "/api",
+      "method": "",
+      "module": [
+        "api/stream.js:onRequest"
+      ]
+    },
+    {
+      "routePath": "/api/vixen",
+      "mountPath": "/api",
+      "method": "",
+      "module": [
+        "api/vixen.js:onRequest"
+      ]
+    }
+  ],
+  "baseURL": "/"
+}

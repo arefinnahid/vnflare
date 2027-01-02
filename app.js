@@ -6,7 +6,20 @@
   const app = document.getElementById('app');
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const safeHref = (raw, allowMagnet = false) => {
+    const val = String(raw || '').trim();
+    if (!val || /[\u0000-\u001f\u007f]/.test(val)) return '#';
+    if (val.startsWith('//')) return '#';
+    if (val.startsWith('/') || val.startsWith('./') || val.startsWith('../')) return val;
+    try {
+      const parsed = new URL(val, window.location.origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
+      if (allowMagnet && parsed.protocol === 'magnet:') return val;
+    } catch {}
+    return '#';
+  };
+  const msgTargetOrigin = () => (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
   const bySlug = s => GAMES.find(g => g.slug === s);
   // Mirrors scene.js's getAccent() exactly, so the mobile backdrop's hero
   // glow uses the same color the desktop 3D scene puts under the hero card.
@@ -76,6 +89,14 @@
     if (e.target && e.target.tagName === 'IMG') {
       e.target.classList.add('is-loaded');
     }
+  }, true);
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.dataset || !img.dataset.fallbackClass) return;
+    const el = document.createElement(img.dataset.fallbackTag === 'div' ? 'div' : 'span');
+    el.className = img.dataset.fallbackClass;
+    el.textContent = img.dataset.fallbackInitial || 'P';
+    img.replaceWith(el);
   }, true);
 
   function checkLoadedThumbs(root = document) {
@@ -232,7 +253,9 @@
     }).join('');
   }
   function triggerDirectDownload(url, filename) {
-    if (!url) return;
+    const cleanUrl = safeHref(url);
+    if (!cleanUrl || cleanUrl === '#') return;
+    url = cleanUrl;
     // For Pixeldrain URLs, browsers send Sec-Fetch-Site: cross-site which triggers Pixeldrain's
     // hotlink protection. Copy direct link to clipboard so user can paste into address bar.
     if (url.includes('pixeldrain')) {
@@ -430,7 +453,6 @@
         <section class="home-stage align-left active" data-stage="0">
           <div class="hero__visual" aria-hidden="true"><div class="mobile-cards"></div></div>
           <div class="fly-inner">
-            <div class="fly-eyebrow">The personal gaming archive of ${esc(PROFILE.handle)}</div>
             <h1 id="hl" class="fly-title">${headline.map((l, i) => `<span class="ln">${l.split('').map(c =>
       `<span class="ch">${c === ' ' ? '&nbsp;' : (i === 2 ? '<em>' + esc(c) + '</em>' : esc(c))}</span>`).join('')}</span>`).join('')}</h1>
             <p class="fly-desc">A living museum of a gaming life — every title played, every hour logged, and a versioned archive of the save files that prove I was actually there.</p>
@@ -2068,24 +2090,24 @@
               ${(g.downloadUrl || g.magnet || g.torrent || (g.downloads && g.downloads.length)) ? `
                 <div class="g-actions rv" data-d="4">
                   ${(g.downloads && g.downloads.length) ? g.downloads.map((d, i) => `
-                    <a class="btn ${i === 0 ? 'primary ' : ''}g-download-btn" href="${esc(d.url)}" data-slug="${esc(g.slug)}" target="_blank" rel="noreferrer noopener" referrerpolicy="no-referrer" title="${esc(d.label || 'Download')}">
+                    <a class="btn ${i === 0 ? 'primary ' : ''}g-download-btn" href="${esc(safeHref(d.url))}" data-slug="${esc(g.slug)}" target="_blank" rel="noreferrer noopener" referrerpolicy="no-referrer" title="${esc(d.label || 'Download')}">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                       <span>${esc(d.label || 'Download')}</span>
                     </a>
                   `).join('') : (g.downloadUrl ? `
-                    <a class="btn primary g-download-btn" href="${esc(g.downloadUrl)}" data-slug="${esc(g.slug)}" target="_blank" rel="noreferrer noopener" referrerpolicy="no-referrer" title="Download / Official Installer">
+                    <a class="btn primary g-download-btn" href="${esc(safeHref(g.downloadUrl))}" data-slug="${esc(g.slug)}" target="_blank" rel="noreferrer noopener" referrerpolicy="no-referrer" title="Download / Official Installer">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                       <span>Download</span>
                     </a>
                   ` : '')}
                   ${g.magnet ? `
-                    <a class="btn ${g.downloadUrl ? '' : 'primary'} g-magnet-btn" href="${esc(g.magnet)}" data-magnet="${esc(g.magnet)}" title="Open Magnet in torrent client">
+                    <a class="btn ${g.downloadUrl ? '' : 'primary'} g-magnet-btn" href="${esc(safeHref(g.magnet, true))}" data-magnet="${esc(safeHref(g.magnet, true))}" title="Open Magnet in torrent client">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-magnet"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.36-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>
                       <span>Magnet</span>
                     </a>
                   ` : ''}
                   ${g.torrent ? `
-                    <a class="btn g-torrent-btn" href="${esc(g.torrent)}" download title="Download .torrent file directly">
+                    <a class="btn g-torrent-btn" href="${esc(safeHref(g.torrent))}" download title="Download .torrent file directly">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                       <span>Torrent</span>
                     </a>
@@ -2796,6 +2818,7 @@
     }
 
     const messageHandler = (e) => {
+      if (e.origin !== window.location.origin && e.origin !== 'https://ntv.cx') return;
       if (e.data && (e.data.type === "theatre-mode" || e.data.type === "toggle-theatre" || e.data.type === "theatre-change")) {
         const val = typeof e.data.active === "boolean" ? e.data.active :
           (typeof e.data.isTheatre === "boolean" ? e.data.isTheatre :
@@ -3661,6 +3684,227 @@
   /* =====================================================
      VIXEN PLUS HIDDEN NETWORK VAULT & SCENES
      ===================================================== */
+  const VIXEN_DATA_VERSION = '3.1.0';
+  const VIXEN_CHANNELS_URL = `./src/vixen_plus/vixen_data/channels.js?v=${VIXEN_DATA_VERSION}`;
+  const VIXEN_PLAYLISTS_URL = `./src/vixen_plus/vixen_data/playlists.js?v=${VIXEN_DATA_VERSION}`;
+  const VIXEN_FULL_FALLBACK_URL = `./src/vixen_plus/vixen_data.js?v=${VIXEN_DATA_VERSION}`;
+  const BRAZZERS_META_URL = `/courses/vixen-plus/brazzers/brazzers_meta.js?v=${VIXEN_DATA_VERSION}`;
+  const BRAZZERS_SCENES_URL = `/courses/vixen-plus/brazzers/scenes.brazzers.js?v=${VIXEN_DATA_VERSION}`;
+
+  const _vixenScriptPromises = new Map();
+  const _vixenChannelPromises = new Map();
+  let _vixenCorePromise = null;
+  let _vixenFallbackPromise = null;
+  let _vixenNavToken = 0;
+  let _vixenWipeDepth = 0;
+
+  function resolveVixenUrl(val) {
+    if (!val || typeof val !== 'string') return val || '';
+    if (typeof srcAssetUrl === 'function') return srcAssetUrl(val);
+    const trimmed = val.trim();
+    if (/^(?:https?:|data:|blob:|\/)/i.test(trimmed)) return trimmed;
+    const stripped = trimmed.replace(/^\.?\//, '');
+    if (stripped.startsWith('src/')) return '/' + stripped;
+    return trimmed;
+  }
+
+  function normalizeVixenChannels() {
+    if (!window.GV_VIXEN_CHANNELS || typeof window.GV_VIXEN_CHANNELS !== 'object') return;
+    Object.values(window.GV_VIXEN_CHANNELS).forEach((ch) => {
+      if (!ch || typeof ch !== 'object') return;
+      if (ch.pfp) ch.pfp = resolveVixenUrl(ch.pfp);
+      if (ch.svg) ch.svg = resolveVixenUrl(ch.svg);
+      if (ch.thumb) ch.thumb = resolveVixenUrl(ch.thumb);
+    });
+  }
+
+  function vixenSceneChunkUrl(channelKey) {
+    const clean = String(channelKey || '').toLowerCase().trim();
+    if (clean === 'brazzers') return BRAZZERS_SCENES_URL;
+    return `./src/vixen_plus/vixen_data/scenes.${clean}.js?v=${VIXEN_DATA_VERSION}`;
+  }
+
+  function showVixenWipeLoading() {
+    _vixenWipeDepth++;
+    const w = $('#wipe'), lg = $('#wipe .logo');
+    if (!w || _vixenWipeDepth !== 1) return;
+    if (document.body.classList.contains('rm')) return;
+    w.getAnimations().forEach(a => a.cancel());
+    if (lg) lg.getAnimations().forEach(a => a.cancel());
+    w.style.background = 'var(--surface)';
+    w.style.transform = 'translateY(0)';
+    w.style.pointerEvents = 'auto';
+    if (lg) {
+      lg.style.opacity = '1';
+      lg.animate(
+        [
+          { opacity: 0.65, transform: 'scale(0.92)' },
+          { opacity: 1, transform: 'scale(1.06)' },
+          { opacity: 0.65, transform: 'scale(0.92)' }
+        ],
+        { duration: 900, iterations: Infinity, easing: 'ease-in-out' }
+      );
+    }
+  }
+
+  function hideVixenWipeLoading() {
+    if (_vixenWipeDepth <= 0) return;
+    _vixenWipeDepth--;
+    if (_vixenWipeDepth > 0) return;
+    const w = $('#wipe'), lg = $('#wipe .logo');
+    if (!w) return;
+    if (lg) {
+      lg.getAnimations().forEach(a => a.cancel());
+      lg.style.opacity = '0';
+    }
+    w.style.pointerEvents = 'none';
+    if (document.body.classList.contains('rm')) {
+      w.style.transform = 'translateY(100%)';
+      return;
+    }
+    const anim = w.animate(
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }],
+      { duration: 380, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' }
+    );
+    anim.onfinish = () => {
+      if (_vixenWipeDepth === 0) {
+        w.style.transform = 'translateY(100%)';
+        w.getAnimations().forEach(a => a.cancel());
+      }
+    };
+  }
+
+  function loadScriptOnce(src) {
+    if (_vixenScriptPromises.has(src)) return _vixenScriptPromises.get(src);
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        _vixenScriptPromises.delete(src);
+        reject(new Error(`Failed to load script: ${src}`));
+      };
+      document.head.appendChild(s);
+    });
+    _vixenScriptPromises.set(src, p);
+    return p;
+  }
+
+  function loadVixenFullFallbackOnce() {
+    if (_vixenFallbackPromise) return _vixenFallbackPromise;
+    const preservedBrazzers = (window.GV_VIXEN_SCENES && Array.isArray(window.GV_VIXEN_SCENES.brazzers))
+      ? window.GV_VIXEN_SCENES.brazzers
+      : null;
+
+    _vixenFallbackPromise = loadScriptOnce(VIXEN_FULL_FALLBACK_URL).then(async () => {
+      if (typeof window.GV_APPLY_BRAZZERS_META !== 'function') {
+        try { await loadScriptOnce(BRAZZERS_META_URL); } catch (e) { }
+      }
+      if (typeof window.GV_APPLY_BRAZZERS_META === 'function') {
+        window.GV_APPLY_BRAZZERS_META();
+      }
+      window.GV_VIXEN_SCENES = window.GV_VIXEN_SCENES || {};
+      if (preservedBrazzers && !Array.isArray(window.GV_VIXEN_SCENES.brazzers)) {
+        window.GV_VIXEN_SCENES.brazzers = preservedBrazzers;
+      }
+      normalizeVixenChannels();
+      if (window.VixenSearch && typeof window.VixenSearch.clearIndex === 'function') {
+        window.VixenSearch.clearIndex();
+      }
+    });
+    return _vixenFallbackPromise;
+  }
+
+  function ensureVixenCoreData() {
+    const hasChannels = Boolean(window.GV_VIXEN_CHANNELS && Object.keys(window.GV_VIXEN_CHANNELS).length > 0);
+    const hasPlaylists = Array.isArray(window.GV_VIXEN_PLAYLISTS) && Boolean(window.GV_VIXEN_SCENE_PLAYLIST_MAP);
+    const hasBrazzers = Boolean(hasChannels && window.GV_VIXEN_CHANNELS.brazzers);
+
+    if (hasChannels && hasPlaylists && hasBrazzers) {
+      normalizeVixenChannels();
+      return Promise.resolve();
+    }
+
+    if (_vixenCorePromise) return _vixenCorePromise;
+
+    _vixenCorePromise = (async () => {
+      try {
+        if (!window.GV_VIXEN_CHANNELS || !Object.keys(window.GV_VIXEN_CHANNELS).length) {
+          await loadScriptOnce(VIXEN_CHANNELS_URL);
+        }
+        if (!Array.isArray(window.GV_VIXEN_PLAYLISTS) || !window.GV_VIXEN_SCENE_PLAYLIST_MAP) {
+          await loadScriptOnce(VIXEN_PLAYLISTS_URL);
+        }
+      } catch (err) {
+        await loadVixenFullFallbackOnce();
+      }
+
+      if (typeof window.GV_APPLY_BRAZZERS_META !== 'function') {
+        try { await loadScriptOnce(BRAZZERS_META_URL); } catch (e) { }
+      }
+      if (typeof window.GV_APPLY_BRAZZERS_META === 'function') {
+        window.GV_APPLY_BRAZZERS_META();
+      }
+      normalizeVixenChannels();
+      if (window.VixenSearch && typeof window.VixenSearch.clearIndex === 'function') {
+        window.VixenSearch.clearIndex();
+      }
+    })().finally(() => {
+      _vixenCorePromise = null;
+    });
+
+    return _vixenCorePromise;
+  }
+
+  async function ensureVixenScenesLoaded(channelKeys, opts = {}) {
+    await ensureVixenCoreData();
+    const showLoading = opts.showLoading !== false;
+    const rawList = Array.isArray(channelKeys) ? channelKeys : [channelKeys];
+    const uniqueKeys = [...new Set(rawList.filter(Boolean).map(k => resolveChannelKey(k)))];
+    const missing = uniqueKeys.filter(k => !(window.GV_VIXEN_SCENES && Array.isArray(window.GV_VIXEN_SCENES[k])));
+
+    if (missing.length === 0) return;
+
+    if (showLoading) showVixenWipeLoading();
+    let loadedNew = false;
+
+    try {
+      await Promise.all(missing.map((k) => {
+        if (window.GV_VIXEN_SCENES && Array.isArray(window.GV_VIXEN_SCENES[k])) {
+          return Promise.resolve();
+        }
+        if (_vixenChannelPromises.has(k)) {
+          return _vixenChannelPromises.get(k);
+        }
+        const chunkUrl = vixenSceneChunkUrl(k);
+        const p = loadScriptOnce(chunkUrl)
+          .then(() => {
+            if (!(window.GV_VIXEN_SCENES && Array.isArray(window.GV_VIXEN_SCENES[k]))) {
+              throw new Error(`Chunk loaded without GV_VIXEN_SCENES["${k}"]`);
+            }
+            loadedNew = true;
+          })
+          .catch(async (err) => {
+            if (k !== 'brazzers') {
+              await loadVixenFullFallbackOnce();
+              loadedNew = true;
+              return;
+            }
+            _vixenChannelPromises.delete(k);
+            throw err;
+          });
+        _vixenChannelPromises.set(k, p);
+        return p;
+      }));
+
+      if (loadedNew && window.VixenSearch && typeof window.VixenSearch.clearIndex === 'function') {
+        window.VixenSearch.clearIndex();
+      }
+    } finally {
+      if (showLoading) hideVixenWipeLoading();
+    }
+  }
 
   function formatVixenDuration(raw) {
     if (!raw || typeof raw !== 'string') return '';
@@ -4131,7 +4375,7 @@
             <a class="vixen-model-pill vixen-search-model-pill" href="/courses/vixen-plus/model/${encodeURIComponent(model.name)}" title="View ${esc(model.name)} (${model.scenes.length} scene${model.scenes.length === 1 ? '' : 's'})">
               <span class="vixen-model-pill-avatar-wrap">
                 ${pfp ? `
-                  <img src="${esc(pfp)}" alt="${esc(model.name)}" class="vixen-model-pill-avatar" loading="lazy" decoding="async" onerror="this.outerHTML='<span class=\\'vixen-model-pill-avatar-fallback\\'>${esc((model.name[0] || 'P').toUpperCase())}</span>';" />
+                  <img src="${esc(pfp)}" alt="${esc(model.name)}" class="vixen-model-pill-avatar" loading="lazy" decoding="async" data-fallback-class="vixen-model-pill-avatar-fallback" data-fallback-tag="span" data-fallback-initial="${esc((model.name[0] || 'P').toUpperCase())}" />
                 ` : `
                   <span class="vixen-model-pill-avatar-fallback">${esc((model.name[0] || 'P').toUpperCase())}</span>
                 `}
@@ -4165,7 +4409,10 @@
   }
 
   async function pageVixenVault() {
+    const token = _vixenNavToken;
     if (!ensureVixenUnlocked()) return;
+    await ensureVixenCoreData();
+    if (token !== _vixenNavToken) return;
 
     const channels = window.GV_VIXEN_CHANNELS || {};
     const channelKeys = Object.keys(channels);
@@ -4246,7 +4493,10 @@
     const container = $('#vixenVaultViewContainer');
     const defaultVaultCards = container?.innerHTML || '';
 
-    function executeGlobalSearch(query) {
+    let searchSeq = 0;
+
+    async function executeGlobalSearch(query) {
+      const seq = ++searchSeq;
       query = (query || '').trim();
       if (!query) {
         if (searchClear) searchClear.classList.remove('visible');
@@ -4258,6 +4508,13 @@
         return;
       }
       if (searchClear) searchClear.classList.add('visible');
+      const allChannelKeys = Object.keys(window.GV_VIXEN_CHANNELS || {});
+      try {
+        await ensureVixenScenesLoaded(allChannelKeys, { showLoading: true });
+      } catch (err) {
+        console.warn('[VN Flare] Vixen search chunk load error:', err);
+      }
+      if (seq !== searchSeq || token !== _vixenNavToken) return;
       const results = window.VixenSearch?.search(query) || { scenes: [], models: [], channels: [], total: 0 };
       renderVixenSearchResults(container, results);
     }
@@ -4266,7 +4523,7 @@
       let debounce;
       searchInp.addEventListener('input', () => {
         clearTimeout(debounce);
-        debounce = setTimeout(() => executeGlobalSearch(searchInp.value), 220);
+        debounce = setTimeout(() => { executeGlobalSearch(searchInp.value); }, 220);
       });
     }
     if (searchClear) {
@@ -4280,9 +4537,15 @@
   }
 
   async function pageVixenChannel(channelKey, page = 1) {
+    const token = _vixenNavToken;
     if (!ensureVixenUnlocked()) return;
+    await ensureVixenCoreData();
+    if (token !== _vixenNavToken) return;
 
     channelKey = resolveChannelKey(channelKey);
+    await ensureVixenScenesLoaded([channelKey], { showLoading: true });
+    if (token !== _vixenNavToken) return;
+
     const channels = window.GV_VIXEN_CHANNELS || {};
     const channel = channels[channelKey] || channels.vixen;
     const allScenes = (window.GV_VIXEN_SCENES && window.GV_VIXEN_SCENES[channelKey]) || [];
@@ -4599,10 +4862,16 @@
   }
 
   async function pageVixenModel(modelName, page = 1) {
+    const token = _vixenNavToken;
     if (!ensureVixenUnlocked()) return;
+    await ensureVixenCoreData();
+    if (token !== _vixenNavToken) return;
 
     modelName = decodeURIComponent(modelName || '').trim();
     const channels = window.GV_VIXEN_CHANNELS || {};
+    await ensureVixenScenesLoaded(Object.keys(channels), { showLoading: true });
+    if (token !== _vixenNavToken) return;
+
     const allModelScenes = getScenesByModel(modelName);
     let currentFilter = '';
     const pageSize = 24;
@@ -4625,7 +4894,7 @@
         <div class="vixen-performer-header">
           <div class="vixen-performer-avatar-wrap" title="${esc(modelName)}">
             ${pfpUrl ? `
-              <img src="${esc(pfpUrl)}" alt="${esc(modelName)}" class="vixen-performer-avatar" loading="eager" decoding="async" onerror="this.outerHTML='<div class=\\'vixen-performer-avatar-fallback\\'>${esc((modelName[0] || 'P').toUpperCase())}</div>';" />
+              <img src="${esc(pfpUrl)}" alt="${esc(modelName)}" class="vixen-performer-avatar" loading="eager" decoding="async" data-fallback-class="vixen-performer-avatar-fallback" data-fallback-tag="div" data-fallback-initial="${esc((modelName[0] || 'P').toUpperCase())}" />
             ` : `
               <div class="vixen-performer-avatar-fallback">${esc((modelName[0] || 'P').toUpperCase())}</div>
             `}
@@ -4781,9 +5050,15 @@
   }
 
   async function pageVixenScene(channelKey, sceneId) {
+    const token = _vixenNavToken;
     if (!ensureVixenUnlocked()) return;
+    await ensureVixenCoreData();
+    if (token !== _vixenNavToken) return;
 
     channelKey = resolveChannelKey(channelKey);
+    await ensureVixenScenesLoaded([channelKey], { showLoading: true });
+    if (token !== _vixenNavToken) return;
+
     const channels = window.GV_VIXEN_CHANNELS || {};
     const channel = channels[channelKey] || channels.vixen;
     const allScenes = (window.GV_VIXEN_SCENES && window.GV_VIXEN_SCENES[channelKey]) || [];
@@ -4822,7 +5097,7 @@
           slug: getChannelSlug(norm),
           name: cObj.name || cKey,
           pfp: cObj.pfp || cObj.thumb || cObj.svg || '',
-          scenesCount: (allVixenScenes[norm] || []).length
+          scenesCount: (allVixenScenes[norm] && allVixenScenes[norm].length) || cObj.count || 0
         };
       });
 
@@ -5089,7 +5364,7 @@
                         <a href="/courses/vixen-plus/model/${encodeURIComponent(p)}" class="vixen-model-pill" title="View ${esc(p)}'s filmography">
                           <span class="vixen-model-pill-avatar-wrap">
                             ${pfp ? `
-                              <img src="${esc(pfp)}" alt="${esc(p)}" class="vixen-model-pill-avatar" loading="lazy" decoding="async" onerror="this.outerHTML='<span class=\\'vixen-model-pill-avatar-fallback\\'>${esc((p[0] || 'P').toUpperCase())}</span>';" />
+                              <img src="${esc(pfp)}" alt="${esc(p)}" class="vixen-model-pill-avatar" loading="lazy" decoding="async" data-fallback-class="vixen-model-pill-avatar-fallback" data-fallback-tag="span" data-fallback-initial="${esc((p[0] || 'P').toUpperCase())}" />
                             ` : `
                               <span class="vixen-model-pill-avatar-fallback">${esc((p[0] || 'P').toUpperCase())}</span>
                             `}
@@ -5613,7 +5888,7 @@
               poster,
               title: formattedTitle,
               autoplay: true
-            }, '*');
+            }, msgTargetOrigin());
           } catch (err) {
             playerFrameReady = false;
             iframe.src = playerUrl;
@@ -5658,6 +5933,7 @@
       window.removeEventListener('message', window._coursePlayerMsgHandler);
     }
     window._coursePlayerMsgHandler = (e) => {
+      if (window.location.origin && window.location.origin !== 'null' && e.origin !== window.location.origin) return;
       if (!document.body.contains(iframe)) {
         window.removeEventListener('message', window._coursePlayerMsgHandler);
         window._coursePlayerMsgHandler = null;
@@ -5775,10 +6051,13 @@
     [/^\/courses\/?$/, pageCourses],
     [/^\/courses\/vixen-plus\/?$/, pageVixenVault],
     [/^\/(?:courses\/vixen-plus|course\/vixen)\/model\/(.+?)\/?$/, (model) => pageVixenModel(decodeURIComponent(model))],
-    [/^\/(?:courses\/vixen-plus|course\/vixen)\/([^\/]+)\/([^\/]+)\/?$/, (p1, p2) => {
+    [/^\/(?:courses\/vixen-plus|course\/vixen)\/([^\/]+)\/([^\/]+)\/?$/, async (p1, p2) => {
       if (p1.toLowerCase() === 'model') {
         pageVixenModel(decodeURIComponent(p2));
       } else if (p1.toLowerCase() === 'playlist') {
+        const token = _vixenNavToken;
+        await ensureVixenCoreData();
+        if (token !== _vixenNavToken) return;
         const pl = getPlaylistBySlug(p2);
         if (pl && pl.scenes && pl.scenes.length > 0) {
           const firstSc = pl.scenes[0];
@@ -5791,7 +6070,10 @@
         pageVixenScene(p1, p2);
       }
     }],
-    [/^\/(?:courses\/vixen-plus|course\/vixen)\/([^\/]+)\/?$/, (p1) => {
+    [/^\/(?:courses\/vixen-plus|course\/vixen)\/([^\/]+)\/?$/, async (p1) => {
+      const token = _vixenNavToken;
+      await ensureVixenCoreData();
+      if (token !== _vixenNavToken) return;
       const chKey = resolveChannelKey(p1);
       const channels = window.GV_VIXEN_CHANNELS || {};
       if (channels[chKey]) {
@@ -5803,6 +6085,177 @@
     [/^\/course\/(.+?)\/?$/, pageCourseDetail],
     [/^\/about\/?$/, pageAbout],
   ];
+
+  function pageNotFound(missingPath) {
+    if (window._nfCleanup) {
+      try { window._nfCleanup(); } catch (e) { }
+      window._nfCleanup = null;
+    }
+    document.title = '404 — Page not found | VN Flare';
+    document.body.className = '';
+    void missingPath;
+
+    const reducedMotion = document.body.classList.contains('rm') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const heroCv = $('#hero-canvas');
+    let canWebGL = false;
+    if (heroCv && window.GVScene && window.GVScene.available && !reducedMotion) {
+      try {
+        const probe = document.createElement('canvas');
+        canWebGL = !!(window.WebGLRenderingContext && (probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl')));
+      } catch (e) { canWebGL = false; }
+    }
+
+    app.innerHTML = `
+      ${canWebGL ? '' : '<canvas id="nf-stars" aria-hidden="true"></canvas>'}
+      <section class="nf-stage" id="nfStage">
+        <div class="wrap">
+          <div class="nf-grid">
+            <h1 class="nf-title">
+              <span class="nf-ln nf-rise" style="--d:40ms">Wrong turn.</span>
+              <span class="nf-ln nf-rise" style="--d:110ms">No signal.</span>
+              <span class="nf-ln nf-rise" style="--d:180ms"><em>Lost page.</em></span>
+            </h1>
+            <div class="nf-sub">
+              <p class="nf-desc nf-rise" style="--d:240ms">This route doesn't match any game, save file, or stream in the archive.</p>
+              <div class="nf-cta nf-rise" style="--d:310ms">
+                <a class="btn primary nf-btn-home" href="/">
+                  <svg class="nf-ico-arrow" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m12 19-7-7 7-7" />
+                    <path d="M19 12H5" />
+                  </svg>
+                  <span>Back to home</span>
+                </a>
+                <a class="btn nf-btn-lib" href="/library">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="lib-tilt" d="m16 6 4 14" />
+                    <path d="M12 6v14" />
+                    <path d="M8 8v12" />
+                    <path d="M4 4v16" />
+                  </svg>
+                  <span>Enter the library</span>
+                </a>
+                <button type="button" class="btn btn--text nf-btn-retry" id="nfSpaRetry">
+                  <svg class="nf-ico-refresh" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                  <span>Retry</span>
+                </button>
+              </div>
+            </div>
+            <div class="nf-visual">
+              <div class="nf-numeral" role="img" aria-label="404">
+                <span class="nf-digit" style="--d:90ms" aria-hidden="true">4</span>
+                <span class="nf-digit" style="--d:170ms" aria-hidden="true">0</span>
+                <span class="nf-digit" style="--d:250ms" aria-hidden="true">4</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>`;
+
+    const stage = $('#nfStage');
+    const retry = $('#nfSpaRetry');
+    if (retry) {
+      retry.addEventListener('click', () => {
+        retry.classList.add('is-spinning');
+        if (stage) stage.classList.add('is-leaving');
+        setTimeout(() => location.reload(), 260);
+      });
+    }
+
+    let nfScene = null;
+    if (canWebGL && heroCv) {
+      heroCv.style.display = 'block';
+      document.body.classList.add('is-home-3d');
+      nfScene = window.GVScene.hero(heroCv, []);
+    }
+
+    let rafId = 0;
+    let destroyed = false;
+    let onResize = null;
+    const canvas = $('#nf-stars');
+    if (!nfScene && canvas) {
+      const ctx = canvas.getContext('2d');
+      let w = 0, h = 0, particles = [];
+      const glitterPal = [[125, 92, 255], [0, 230, 176], [255, 176, 33], [255, 255, 255]];
+      const dustColor = [191, 201, 255];
+      const makeSprite = (rgb) => {
+        const sp = document.createElement('canvas');
+        sp.width = sp.height = 64;
+        const sctx = sp.getContext('2d');
+        const g = sctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},1)`);
+        g.addColorStop(0.4, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.75)`);
+        g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+        sctx.fillStyle = g;
+        sctx.fillRect(0, 0, 64, 64);
+        return sp;
+      };
+      const sprites = glitterPal.map(makeSprite);
+      const dustSprite = makeSprite(dustColor);
+      const resize = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = window.innerWidth;
+        h = window.innerHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const count = Math.min(260, Math.max(90, Math.floor((w * h) / 4800)));
+        particles = [];
+        for (let i = 0; i < count; i++) {
+          const isDust = i % 7 === 0;
+          particles.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            r: isDust ? (2.2 + Math.random() * 2.4) : (2.6 + Math.random() * 4.4),
+            a: isDust ? (0.14 + Math.random() * 0.14) : (0.28 + Math.random() * 0.44),
+            vy: isDust ? (0.08 + Math.random() * 0.14) : (0.02 + Math.random() * 0.08),
+            tw: Math.random() * Math.PI * 2,
+            sprite: isDust ? dustSprite : sprites[i % sprites.length]
+          });
+        }
+      };
+      const draw = (t) => {
+        if (destroyed) return;
+        ctx.clearRect(0, 0, w, h);
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (!reducedMotion) {
+            p.y -= p.vy;
+            p.x += Math.sin(t * 0.00025 + p.tw) * 0.08;
+            if (p.y < -12) { p.y = h + 12; p.x = Math.random() * w; }
+          }
+          const baseA = isLight ? p.a * 0.35 : p.a;
+          ctx.globalAlpha = reducedMotion ? baseA : baseA * (0.55 + 0.45 * Math.sin(t * 0.0012 + p.tw));
+          ctx.drawImage(p.sprite, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        if (!reducedMotion) rafId = requestAnimationFrame(draw);
+      };
+      onResize = resize;
+      resize();
+      window.addEventListener('resize', onResize, { passive: true });
+      rafId = requestAnimationFrame(draw);
+    }
+
+    window._nfCleanup = () => {
+      destroyed = true;
+      cancelAnimationFrame(rafId);
+      if (onResize) window.removeEventListener('resize', onResize);
+      if (nfScene) {
+        try { nfScene.dispose(); } catch (e) { }
+        nfScene = null;
+      }
+      if (heroCv) heroCv.style.display = 'none';
+      document.body.classList.remove('is-home-3d');
+    };
+  }
 
   function go(url, color) {
     const clean = normalizePath(url);
@@ -5844,6 +6297,7 @@
   }
 
   function render() {
+    _vixenNavToken++;
     const staleLibSheet = document.getElementById('lib-sheet-backdrop');
     if (staleLibSheet) staleLibSheet.remove();
     document.body.classList.remove('lib-sheet-open');
@@ -5868,6 +6322,10 @@
     if (window.VixenAutoplay && typeof window.VixenAutoplay.cancelCountdown === 'function') {
       window.VixenAutoplay.cancelCountdown();
     }
+    if (window._nfCleanup) {
+      try { window._nfCleanup(); } catch (e) { }
+      window._nfCleanup = null;
+    }
     unmountScenes();
     window.GV_refreshStreams = null;
     document.documentElement.style.setProperty('--game', '#ffffff');
@@ -5876,7 +6334,7 @@
       const m = cleanPath.match(re);
       if (m) { fn(m[1], m[2]); handled = true; break; }
     }
-    if (!handled) pageHome();
+    if (!handled) pageNotFound(cleanPath);
     $$('.navlink').forEach(a => {
       const href = a.getAttribute('href');
       let isActive = false;
@@ -6172,10 +6630,12 @@
   }
   window.GV_RESOLVE_SRC_ASSET = normalizeRootGameAssets;
   if (Array.isArray(window.GV_GAMES)) window.GV_GAMES.forEach(normalizeRootGameAssets);
-
 })();
 
+const msgTargetOrigin = () => (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
 window.addEventListener("message", (e) => {
+  const sameOrigin = !window.location.origin || window.location.origin === "null" || e.origin === window.location.origin;
+  if (!sameOrigin && e.origin !== "https://ntv.cx") return;
   if (e.data && (e.data.type === "theatre-mode" || e.data.type === "toggle-theatre" || e.data.type === "theatre-change")) {
     const active = typeof e.data.active === "boolean" ? e.data.active :
       (typeof e.data.isTheatre === "boolean" ? e.data.isTheatre : Boolean(e.data.enabled));
@@ -6220,7 +6680,7 @@ window.addEventListener("message", (e) => {
     setTimeout(() => {
       window.dispatchEvent(new Event("resize"));
     }, 60);
-  } else if (e.data && e.data.type === "player-ready") {
+  } else if (sameOrigin && e.data && e.data.type === "player-ready") {
     const iframes = document.querySelectorAll("iframe[src*='aether-player']");
     iframes.forEach(iframe => {
       if (iframe.contentWindow === e.source) {
@@ -6237,7 +6697,7 @@ function checkAndSendVisibility(iframe) {
     const vh = window.innerHeight || document.documentElement.clientHeight;
     const vw = window.innerWidth || document.documentElement.clientWidth;
     const isVisible = !document.hidden && (rect.top < vh && rect.bottom > 0 && rect.left < vw && rect.right > 0);
-    iframe.contentWindow.postMessage({ type: 'visibility', visible: isVisible }, '*');
+    iframe.contentWindow.postMessage({ type: 'visibility', visible: isVisible }, msgTargetOrigin());
   } catch (err) { }
 }
 
@@ -6248,7 +6708,7 @@ const iframeObserver = new IntersectionObserver((entries) => {
       const isVisible = !document.hidden && entry.isIntersecting;
       entry.target.contentWindow.postMessage(
         { type: 'visibility', visible: isVisible },
-        '*'
+        msgTargetOrigin()
       );
     }
   });
@@ -6290,7 +6750,7 @@ document.addEventListener("visibilitychange", () => {
   iframes.forEach(iframe => {
     if (iframe.contentWindow) {
       if (document.hidden) {
-        iframe.contentWindow.postMessage({ type: 'visibility', visible: false }, '*');
+        iframe.contentWindow.postMessage({ type: 'visibility', visible: false }, msgTargetOrigin());
       } else {
         checkAndSendVisibility(iframe);
       }
@@ -6339,7 +6799,7 @@ document.addEventListener("keydown", (e) => {
         altKey: e.altKey,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey
-      }, '*');
+      }, msgTargetOrigin());
     }
   }
 }, true);

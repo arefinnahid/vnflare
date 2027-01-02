@@ -1,0 +1,14 @@
+{
+  "className": "html5-video-player ytp-transparent ytp-exp-bottom-control-flexbox ytp-modern-caption ytp-exp-ppp-update ytp-livebadge-color ytp-grid-scrollable ytp-delhi-modern ytp-delhi-modern-icons ytp-delhi-horizontal-volume-controls ytp-delhi-modern-compact-controls ytp-fit-cover-video ytp-fine-scrubbing-exp ytp-cards-teaser-dismissible ytp-hide-info-bar ytp-large-width-mode ytp-disable-bottom-gradient ytp-autonav-endscreen-cancelled-state ytp-branding-shown ytp-hide-fullscreen-title ytp-fullscreen-metadata-top ytp-heat-map playing-mode ytp-autohide",
+  "style": "--yt-delhi-pill-height: 40px; --yt-delhi-pill-top-height: 8px; --yt-delhi-bottom-controls-height: 56px; --yt-delhi-bottom-controls-height-xsmall-width-mode: 56px; --yt-delhi-big-mode-pill-height: 48px; --yt-delhi-big-mode-pill-top-height: 12px; --yt-delhi-big-mode-bottom-controls-height: 72px; --yt-frosted-glass-backdrop-filter-override: none; --ytp-grid-scroll-percentage: 0; --ytp-grid-peek-height: 0px; --branding-image-width: 40px; width: 375px; height: 211px;",
+  "compactRules": {
+    "x": 28,
+    "y": 152,
+    "width": 849,
+    "height": 59,
+    "top": 152,
+    "right": 877,
+    "bottom": 211,
+    "left": 28
+  }
+}

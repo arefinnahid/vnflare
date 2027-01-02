@@ -1,1 +1,4 @@
-# SPA deep-link fallback is handled by 404.html (redirects to /#/path).
+/courses/vixen-plus   /index.html   200
+/courses/vixen-plus/*   /index.html   200
+/course/vixen/*   /index.html   200
+/*   /index.html   200

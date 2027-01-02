@@ -22,7 +22,7 @@
   const volumePanel = $('.ytp-volume-panel');
   const volumeSlider = $('.ytp-volume-slider');
   const chapter = $('.ytp-chapter-title-content');
-  const state = { player: null, ready: false, menu: null, error: null, timer: null, timerLabel: 'Off', generation: 0, dragging: false, status: 'Loading…', visual: {}, theater: typeof config.theater === 'boolean' ? config.theater : false, captions: false, captionsAvailable: false, captionTracks: [], captionSelected: null, autoplay: typeof config.autoplayNext === 'boolean' ? config.autoplayNext : true };
+  const state = { player: null, ready: false, usingNative: false, previewVisible: false, menu: null, error: null, timer: null, timerLabel: 'Off', generation: 0, dragging: false, status: 'Loading…', visual: {}, theater: typeof config.theater === 'boolean' ? config.theater : false, captions: false, captionsAvailable: false, captionTracks: [], captionSelected: null, autoplay: typeof config.autoplayNext === 'boolean' ? config.autoplayNext : true };
   function updateAutonavUI() {
     const toggle = $('.ytp-autonav-toggle');
     if (!toggle) return;
@@ -40,6 +40,13 @@
     toggle.removeAttribute('aria-description');
     toggle.removeAttribute('data-visual-only');
   }
+  function _parentTargetOrigin() {
+    return (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+  }
+  function _isTrustedParentMessage(e) {
+    if (!e || e.source !== window.parent) return false;
+    return !window.location.origin || window.location.origin === 'null' || e.origin === window.location.origin;
+  }
   function setAutonav(on) {
     state.autoplay = Boolean(on);
     try {
@@ -50,7 +57,7 @@
       window.parent.postMessage({
         type: 'vixen-autoplay-change',
         autoplay: state.autoplay
-      }, '*');
+      }, _parentTargetOrigin());
     } catch (e) {}
   }
   function toggleAutonav() {
@@ -80,7 +87,10 @@
     refreshMenu();
   }
   function refreshCaptionAvailability() {
-    const adaptive = state.ready ? (state.player?.getTextTracks() || []) : [];
+    let adaptive = [];
+    if (state.ready && !state.usingNative && state.player) {
+      try { adaptive = state.player.getTextTracks() || []; } catch { adaptive = []; }
+    }
     const native = state.ready ? [...video.textTracks].filter(t => ['subtitles', 'captions'].includes(t.kind) && t.label !== 'Shaka Player TextTrack') : [];
     const displayLanguage = language => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(language) || language; } catch { return language; } };
     state.captionTracks = adaptive.length ? adaptive.map(t => ({ id: 'shaka-' + t.id, label: t.label || displayLanguage(t.language) || 'Subtitles', kind: 'shaka', track: t })) :
@@ -141,6 +151,7 @@
     if (detail?.severity === 1) { console.warn('Shaka recoverable error:', detail.code, detail); return; }
     loadingFeedback.fail();
     state.error = detail;
+    updatePlay();
     const code = detail?.code;
     const hint = code ? ' ' + code : detail?.name ? ` (${detail.name})` : '';
     status(`Playback error${hint} — check source/CORS`);
@@ -149,7 +160,7 @@
   }
   const handle = promise => Promise.resolve(promise).catch(fail);
   function bounds() {
-    if (state.ready && state.player?.isLive()) return state.player.seekRange();
+    if (state.ready && !state.usingNative && state.player?.isLive()) return state.player.seekRange();
     return { start: 0, end: Number.isFinite(video.duration) ? video.duration : 0 };
   }
   function layout() {
@@ -209,7 +220,7 @@
     const { start, end } = bounds();
     const range = end - start;
     const percent = range > 0 ? clamp((video.currentTime - start) / range, 0, 1) : 0;
-    const isLive = Boolean((state.ready && state.player?.isLive()) || config.isLive);
+    const isLive = Boolean((state.ready && !state.usingNative && state.player?.isLive()) || config.isLive);
     $('.ytp-time-current').textContent = isLive ? 'LIVE' : format(video.currentTime);
     $('.ytp-time-duration').textContent = isLive ? 'Live' : format(video.duration);
     root.classList.toggle('ytp-live', isLive);
@@ -370,8 +381,8 @@
       const speedContent = speed?.querySelector('.ytp-menuitem-content');
       const curRate = (Number.isFinite(video?.playbackRate) && video.playbackRate >= 0.25) ? video.playbackRate : 1;
       if (speedContent) (speedContent.firstElementChild || speedContent).textContent = curRate === 1 ? 'Normal' : curRate + 'x';
-      const track = state.player?.getVariantTracks().find(t => t.active);
-      const auto = state.player?.getConfiguration().abr.enabled;
+      const track = !state.usingNative ? state.player?.getVariantTracks().find(t => t.active) : null;
+      const auto = !state.usingNative ? (state.player?.getConfiguration().abr.enabled ?? true) : true;
       const qualityContent = mainRow('Quality').querySelector('.ytp-menuitem-content');
       const qualitySpans = qualityContent.querySelectorAll('span');
       if (qualitySpans.length >= 2) { qualitySpans[0].textContent = auto ? 'Auto' : track?.height ? track.height + 'p' : 'Original'; qualitySpans[1].textContent = auto && track?.height ? '(' + track.height + 'p)' : ''; }
@@ -432,10 +443,10 @@
   function buildQuality() {
     const menu = $('.ytp-quality-menu .ytp-panel-menu');
     const template = menu.firstElementChild.cloneNode(true);
-    const variants = state.player?.getVariantTracks() || [];
+    const variants = !state.usingNative ? (state.player?.getVariantTracks() || []) : [];
     const active = variants.find(t => t.active);
     const heights = [...new Set(variants.filter(t => t.height).map(t => t.height))].sort((a, b) => b - a);
-    const auto = state.player?.getConfiguration().abr.enabled ?? true;
+    const auto = !state.usingNative ? (state.player?.getConfiguration().abr.enabled ?? true) : true;
     menu.replaceChildren();
     for (const height of [...heights, 'auto']) {
       const row = template.cloneNode(true);
@@ -670,7 +681,7 @@
     if (nextBtn) {
       e.preventDefault();
       try {
-        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, '*');
+        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, _parentTargetOrigin());
       } catch (err) {}
       return;
     }
@@ -701,7 +712,7 @@
           active: state.theater,
           isTheatre: state.theater,
           enabled: state.theater
-        }, '*');
+        }, _parentTargetOrigin());
       } catch (err) {}
       return;
     }
@@ -749,7 +760,7 @@
     }
     if (e.shiftKey && key === 'n') {
       try {
-        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, '*');
+        window.parent.postMessage({ type: config.isVixenPlus ? 'vixen-play-next' : 'player-play-next' }, _parentTargetOrigin());
       } catch (err) {}
     }
     try {
@@ -789,7 +800,7 @@
       window.parent.postMessage({
         type: config.isVixenPlus ? 'vixen-video-ended' : 'player-video-ended',
         autoplay: Boolean(state.autoplay)
-      }, '*');
+      }, _parentTargetOrigin());
     } catch (e) {}
   }
 
@@ -855,7 +866,7 @@
         active: true,
         isTheatre: true,
         enabled: true
-      }, '*');
+      }, _parentTargetOrigin());
     } catch (err) {}
   }
   if (config.isVixenPlus) {
@@ -872,13 +883,13 @@
     }
   }
   window.addEventListener('message', (e) => {
-    if (!e || !e.data) return;
+    if (!_isTrustedParentMessage(e) || !e.data) return;
     if (e.data.type === 'get-vixen-autoplay') {
       try {
         window.parent.postMessage({
           type: 'vixen-autoplay-state',
           autoplay: Boolean(state.autoplay)
-        }, '*');
+        }, _parentTargetOrigin());
       } catch (err) {}
     } else if (e.data.type === 'set-vixen-autoplay') {
       setAutonav(Boolean(e.data.autoplay));
@@ -896,27 +907,31 @@
     if (!['https:', 'http:', 'blob:'].includes(url.protocol)) throw new Error('Use an HTTP(S) media URL or local blob URL.');
     const generation = ++state.generation;
     hasTriggeredEnded = false;
-    state.ready = false; state.error = null; video.pause(); closeMenu(); status('Loading…'); loadingFeedback.beginLoad();
+    state.ready = false; state.usingNative = false; state.error = null; video.pause(); closeMenu(); status('Loading…'); loadingFeedback.beginLoad();
     state.captions = false; state.captionsAvailable = false; state.captionTracks = []; state.captionSelected = null; updateModeIcons();
     if ('poster' in options || config.poster) video.poster = options.poster ?? config.poster ?? '';
     const direct = options.direct ?? /\.(mp4|webm|ogv|ogg)(?:$|[?#])/i.test(url.href);
+    let usingNative = direct;
+    const loadNativeUrl = () => new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => done(new Error('Media metadata timed out.')), 30000);
+      const good = () => done(); const bad = () => done(video.error || new Error('Cannot load media.'));
+      function done(error) { clearTimeout(timeout); video.removeEventListener('loadedmetadata', good); video.removeEventListener('error', bad); error ? reject(error) : resolve(); }
+      video.addEventListener('loadedmetadata', good); video.addEventListener('error', bad);
+      video.src = url.href; video.load();
+    });
     if (direct) {
+      state.usingNative = true;
       await state.player?.detach();
       video.querySelectorAll('source').forEach(source => source.remove());
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => done(new Error('Media metadata timed out.')), 30000);
-        const good = () => done(); const bad = () => done(video.error || new Error('Cannot load media.'));
-        function done(error) { clearTimeout(timeout); video.removeEventListener('loadedmetadata', good); video.removeEventListener('error', bad); error ? reject(error) : resolve(); }
-        video.addEventListener('loadedmetadata', good); video.addEventListener('error', bad);
-        video.src = url.href; video.load();
-      });
+      await loadNativeUrl();
       if (options.startTime != null) video.currentTime = options.startTime;
     } else {
       if (!state.player && window.shaka) await initialized.catch(() => null);
       if (!state.player) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = url.href;
-          video.load();
+          usingNative = true;
+          state.usingNative = true;
+          await loadNativeUrl();
         } else {
           throw new Error('Adaptive playback requires Shaka or native HLS support.');
         }
@@ -929,8 +944,10 @@
         } catch (shakaErr) {
           if (video.canPlayType('application/vnd.apple.mpegurl')) {
             console.warn('[aether-player] Falling back to native HLS:', shakaErr);
-            video.src = url.href;
-            video.load();
+            usingNative = true;
+            state.usingNative = true;
+            await state.player.detach().catch(() => {});
+            await loadNativeUrl();
           } else {
             throw shakaErr;
           }
@@ -938,7 +955,7 @@
       }
     }
     if (generation !== state.generation) return;
-    if (options.startTime == null && !direct && video.buffered && video.buffered.length > 0 && video.currentTime < video.buffered.start(0) && video.buffered.start(0) <= 1.5) {
+    if (options.startTime == null && !usingNative && video.buffered && video.buffered.length > 0 && video.currentTime < video.buffered.start(0) && video.buffered.start(0) <= 1.5) {
       try { video.currentTime = video.buffered.start(0); } catch (e) {}
     }
     state.ready = true;
@@ -946,19 +963,19 @@
     // Start each source with captions off; availability follows real tracks.
     // Never touch Shaka's own TextTrack: its displayer manages that mode.
     for (const track of video.textTracks) if (track.label !== 'Shaka Player TextTrack') track.mode = 'disabled';
-    if (!direct && state.player) if (state.player.setTextTrackVisibility) await state.player.setTextTrackVisibility(false); else state.player.selectTextTrack(null);
+    if (!usingNative && state.player) if (state.player.setTextTrackVisibility) await state.player.setTextTrackVisibility(false); else state.player.selectTextTrack(null);
     refreshCaptionAvailability();
-    if (!direct && state.player) console.info('[player] variants:', state.player.getVariantTracks().map(t => `${t.width}x${t.height} ${t.videoCodec || ''} ${(t.bandwidth / 1e6).toFixed(1)}Mbps`));
+    if (!usingNative && state.player) console.info('[player] variants:', state.player.getVariantTracks().map(t => `${t.width}x${t.height} ${t.videoCodec || ''} ${(t.bandwidth / 1e6).toFixed(1)}Mbps`));
     state.currentTitle = options.title || config.title || url.pathname.split('/').pop() || 'Video';
     status(state.currentTitle);
     layout(); updateVolume(); updateTime();
     root.dispatchEvent(new CustomEvent('playerready', { detail: { src: url.href } }));
 
     try {
-      window.parent.postMessage({ type: 'player-ready', isPreview: Boolean(config.isPreview) }, '*');
+      window.parent.postMessage({ type: 'player-ready', isPreview: Boolean(config.isPreview) }, _parentTargetOrigin());
     } catch (e) {}
 
-    const shouldAutoplay = options.autoplay ?? config.autoplay;
+    const shouldAutoplay = (options.autoplay ?? config.autoplay) || Boolean(config.isPreview && state.previewVisible);
     if (config.isPreview) {
       video.muted = true;
       video.defaultMuted = true;
@@ -1100,16 +1117,18 @@
 
   // Window message pipeline for parent frame communication
   window.addEventListener('message', async (e) => {
-    if (!e.data || typeof e.data !== 'object') return;
+    if (!_isTrustedParentMessage(e) || !e.data || typeof e.data !== 'object') return;
     const { type } = e.data;
 
     if (type === 'visibility') {
       const visible = Boolean(e.data.visible);
+      state.previewVisible = visible;
       if (config.isPreview) {
+        if (!state.ready) return;
         if (visible && video.paused) {
           try {
             video.muted = true;
-            await video.play();
+            await safePlay();
           } catch(err) {}
         } else if (!visible && !video.paused) {
           video.pause();

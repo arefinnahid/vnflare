@@ -21,8 +21,8 @@
 
   const isVixenPlus = params.get('vixen') === '1' || params.get('vixen') === 'true' ||
     params.get('scene') === '1' ||
-    /(?:vixen|blacked|deeper|milfy|slayed|tushy|wifey)/i.test(src) ||
-    /(?:vixen|blacked|deeper|milfy|slayed|tushy|wifey)/i.test(poster);
+    /(?:vixen|blacked|deeper|milfy|slayed|tushy|wifey|brazzers)/i.test(src) ||
+    /(?:vixen|blacked|deeper|milfy|slayed|tushy|wifey|brazzers)/i.test(poster);
 
   // Autoplay next queue preference (stored in localStorage or URL parameter)
   let storedAutonav = null;
@@ -101,8 +101,8 @@
         stallThreshold: 1.0,
         stallSkip: 0.1,
         safeSeekOffset: 2,
-        segmentPrefetchLimit: 2,
-        retryParameters: { maxAttempts: 6, baseDelay: 800, backoffFactor: 1.5, timeout: 30000 }
+        segmentPrefetchLimit: 1,
+        retryParameters: { maxAttempts: 6, baseDelay: 800, backoffFactor: 1.5, timeout: 0 }
       }
     }
   };
